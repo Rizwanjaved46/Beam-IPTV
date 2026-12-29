@@ -10,6 +10,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
@@ -141,6 +142,16 @@ class StreamPlayerController(
     private var lastIsMovieOrSeries: Boolean = false
     private var vodDisableMkvCuesSeek: Boolean = false
     private val mkvNoCuesUrls = mutableSetOf<String>()
+    // Batch 4: remember where the user actually seeked to. A failed MKV
+    // seek (broken Cues / no HTTP Range) surfaces as a player error after
+    // currentPosition has already reset to 0, so recovery must resume at
+    // the seek target -- not at 0.
+    private var pendingSeekTargetMs: Long? = null
+    private var pendingSeekAtMs: Long = 0L
+    private var lastKnownGoodPositionMs: Long = 0L
+    // Batch 4.1: at most one automatic reload per user seek, so a file
+    // that truly cannot seek cannot loop reloads forever.
+    private var seekReloadCount: Int = 0
     private var reconnectJob: Job? = null
     private var probeJob: Job? = null
     private var progressJob: Job? = null
@@ -262,6 +273,10 @@ class StreamPlayerController(
                 true
             )
             .setHandleAudioBecomingNoisy(true)
+            // Snap seeks to the nearest keyframe: exact seeks in MKV/HEVC
+            // force long decode-from-keyframe stalls and error out on
+            // files with sparse cues.
+            .setSeekParameters(SeekParameters.CLOSEST_SYNC)
             .build()
             .apply {
                 addListener(playerListener)
@@ -310,6 +325,18 @@ class StreamPlayerController(
             }
         }
 
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int
+        ) {
+            Log.d(
+                "BeamSeek",
+                "discontinuity reason=$reason old=${oldPosition.positionMs} new=${newPosition.positionMs} " +
+                    "pending=$pendingSeekTargetMs seekable=${_exoPlayer?.isCurrentMediaItemSeekable}"
+            )
+        }
+
         override fun onTracksChanged(tracks: Tracks) {
             parseTracks(tracks)
         }
@@ -325,9 +352,23 @@ class StreamPlayerController(
             activeProfile = profile
             val oldRequest = _state.value.currentRequest
             val resumePos = _exoPlayer?.currentPosition ?: 0L
+            // Batch 4 (#18): a buffer-profile change recreates the player;
+            // keep the user's track choices and external subtitle instead
+            // of silently dropping them.
+            val savedTrackParams = _exoPlayer?.trackSelectionParameters
+            val savedExternalSubtitle = _state.value.externalSubtitle
             releaseInternal()
             if (oldRequest != null) {
                 play(oldRequest.copy(startPositionMs = resumePos))
+                if (savedTrackParams != null) {
+                    exoPlayer.trackSelectionParameters = savedTrackParams
+                }
+                if (savedExternalSubtitle != null) {
+                    // play() clears externalSubtitle and loads after a
+                    // short delay, reading state at load time -- restoring
+                    // it here re-merges the subtitle into that load.
+                    _state.value = _state.value.copy(externalSubtitle = savedExternalSubtitle)
+                }
             }
         }
     }
@@ -344,6 +385,9 @@ class StreamPlayerController(
         vodDisableMkvCuesSeek = movieOrSeries && mkvNoCuesUrls.contains(request.url)
         candidateUrls = if (movieOrSeries) listOf(request.url) else request.allCandidateUrls()
         candidateIndex = 0
+        pendingSeekTargetMs = null
+        seekReloadCount = 0
+        lastKnownGoodPositionMs = request.startPositionMs.coerceAtLeast(0L)
 
         val hadActive = _state.value.currentRequest != null
         val player = exoPlayer
@@ -440,6 +484,7 @@ class StreamPlayerController(
         val cleanPath = url.substringBefore("?").lowercase()
         return when {
             cleanPath.endsWith(".ts") || fallbackExt.equals("ts", true) -> LiveStreamFormat.TS.label
+            cleanPath.endsWith(".m3u8") -> "HLS"
             cleanPath.endsWith(".mkv") -> "MKV"
             cleanPath.endsWith(".mp4") || cleanPath.endsWith(".m4v") -> "MP4"
             cleanPath.endsWith(".avi") -> "AVI"
@@ -502,10 +547,11 @@ class StreamPlayerController(
             baseSource
         }
 
-        player.setMediaSource(finalSource)
-        if (startPositionMs > 0L) {
-            player.seekTo(startPositionMs)
-        }
+        // Batch 4.1: pass the start position with the media source.
+        // seekTo() before prepare() on a not-yet-known (or unseekable)
+        // timeline can be clamped to 0 and lost.
+        Log.d("BeamSeek", "loadUrl startPos=$startPositionMs cuesDisabled=$vodDisableMkvCuesSeek vod=$isMovieOrSeries")
+        player.setMediaSource(finalSource, startPositionMs.coerceAtLeast(0L))
         player.prepare()
         player.playWhenReady = resumePlayWhenReady
     }
@@ -631,7 +677,10 @@ class StreamPlayerController(
                             authBlocked = true
                         }
                     }
-                    if (res.looksLikeMpegTs) {
+                    // Batch 4 (#12): an HLS playlist is a playable winner
+                    // too (media3-exoplayer-hls is already a dependency);
+                    // previously it only produced an error message.
+                    if (res.looksLikeMpegTs || res.looksLikeHls) {
                         winner = url to res
                     }
                 }
@@ -704,10 +753,15 @@ class StreamPlayerController(
                     userAgent = winRes.userAgentUsed,
                     usePlatformHttp = winRes.usedPlatformHttp
                 )
-                val engineLabel = if (winRes.usedPlatformHttp) "HTTP" else "TS"
+                val isHls = winRes.looksLikeHls && !winRes.looksLikeMpegTs
+                val engineLabel = when {
+                    isHls -> "HLS"
+                    winRes.usedPlatformHttp -> "HTTP"
+                    else -> "TS"
+                }
                 _state.value = _state.value.copy(
                     isBuffering = true,
-                    activeFormatLabel = LiveStreamFormat.TS.label,
+                    activeFormatLabel = if (isHls) "HLS" else LiveStreamFormat.TS.label,
                     statusNotice = "Locked $engineLabel · ${shortUaLabel(winRes.userAgentUsed)}",
                     errorMessage = null
                 )
@@ -715,8 +769,10 @@ class StreamPlayerController(
                 loadUrl(
                     url = winUrl,
                     startPositionMs = 0L,
-                    forcedMime = MimeTypes.VIDEO_MP2T,
-                    tsOnly = true,
+                    // DefaultMediaSourceFactory routes APPLICATION_M3U8 to
+                    // HlsMediaSource; TS keeps the progressive TS path.
+                    forcedMime = if (isHls) MimeTypes.APPLICATION_M3U8 else MimeTypes.VIDEO_MP2T,
+                    tsOnly = !isHls,
                     userAgentOverride = winRes.userAgentUsed,
                     usePlatformHttp = winRes.usedPlatformHttp
                 )
@@ -727,7 +783,7 @@ class StreamPlayerController(
             val first = probes.firstOrNull()?.second ?: last
             val detail = when {
                 probes.any { it.second.looksLikeHls } ->
-                    "Server sent HLS playlist instead of MPEG-TS (HTTP ${first?.httpCode ?: 200})."
+                    "Server sent an HLS playlist that could not be played (HTTP ${first?.httpCode ?: 200})."
                 probes.any { it.second.httpCode == 401 || it.second.httpCode == 403 } ->
                     "Stream access denied (HTTP ${probes.first { it.second.httpCode == 401 || it.second.httpCode == 403 }.second.httpCode}). " +
                         "Check account expiry or active connections, then try again."
@@ -799,6 +855,15 @@ class StreamPlayerController(
             }
 
             val lastPos = (_exoPlayer?.currentPosition?.takeIf { it > 0L } ?: _state.value.positionMs).coerceAtLeast(0L)
+            // Batch 4: if this error interrupted a seek, currentPosition
+            // has usually already reset to 0 -- resume at the seek target.
+            // A stale target (seek long since completed) is ignored.
+            val seekTarget = pendingSeekTargetMs?.takeIf {
+                System.currentTimeMillis() - pendingSeekAtMs < 60_000L
+            }
+            val resumePos = (seekTarget ?: lastPos.takeIf { it > 0L } ?: lastKnownGoodPositionMs)
+                .coerceAtLeast(0L)
+            Log.d("BeamSeek", "error code=${error.errorCodeName} resumePos=$resumePos pending=$pendingSeekTargetMs cuesDisabled=$vodDisableMkvCuesSeek")
             val nextAttempt = _state.value.reconnectAttempt + 1
 
             val exoErr = error as? ExoPlaybackException
@@ -836,10 +901,13 @@ class StreamPlayerController(
                     isBuffering = false,
                     isPlaying = false,
                     statusNotice = null,
+                    // Decoder fallback is already enabled in buildPlayer();
+                    // if every decoder still fails, say so plainly and
+                    // point at a version the device can actually play.
                     errorMessage = if (formatUnsupportedOrExceeds) {
                         "Playback error: ${error.errorCodeName}\nThis device cannot decode $spec. Try a 1080p/HD version or a 4K-capable device."
                     } else {
-                        "Playback error: ${error.errorCodeName}\nVideo decoder failed for $spec."
+                        "Playback error: ${error.errorCodeName}\nVideo decoder failed for $spec. Try a 1080p/HD version of this title."
                     }
                 )
                 return
@@ -867,7 +935,10 @@ class StreamPlayerController(
                     delay(150L)
                     loadUrl(
                         url = req.url,
-                        startPositionMs = 0L,
+                        // Batch 4: was hard-coded 0L, so a seek that hit
+                        // the broken-Cues path restarted the movie. Resume
+                        // where the user was heading instead.
+                        startPositionMs = resumePos,
                         forcedMime = null,
                         tsOnly = false,
                         isVod = true,
@@ -903,7 +974,7 @@ class StreamPlayerController(
                     delay(VOD_RETRY_DELAY_MS)
                     loadUrl(
                         url = req.url,
-                        startPositionMs = lastPos,
+                        startPositionMs = resumePos,
                         forcedMime = null,
                         tsOnly = false,
                         isVod = true,
@@ -1082,14 +1153,78 @@ class StreamPlayerController(
         val player = _exoPlayer ?: return
         val dur = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
         val target = (player.currentPosition + deltaMs).coerceIn(0L, dur)
+        performSeek(target)
+    }
+
+    fun seekTo(positionMs: Long) {
+        if (_exoPlayer == null) return
+        performSeek(positionMs.coerceAtLeast(0L))
+    }
+
+    private fun performSeek(target: Long) {
+        val player = _exoPlayer ?: return
+        // The seek slider calls seekTo() continuously while dragging;
+        // only a genuinely new seek resets the reload budget.
+        if (System.currentTimeMillis() - pendingSeekAtMs > 2_000L) {
+            seekReloadCount = 0
+        }
+        pendingSeekTargetMs = target
+        pendingSeekAtMs = System.currentTimeMillis()
+        val req = _state.value.currentRequest
+        val seekable = player.isCurrentMediaItemSeekable
+        Log.d(
+            "BeamSeek",
+            "seek target=$target from=${player.currentPosition} seekable=$seekable " +
+                "cuesDisabled=$vodDisableMkvCuesSeek type=${req?.mediaType}"
+        )
+        // Batch 4.1 root cause: with FLAG_DISABLE_SEEK_FOR_CUES (set after
+        // a Matroska varint error) -- or a file with no usable Cues -- the
+        // extractor reports an Unseekable seek map, so seekTo() silently
+        // resolves to position 0 with no player error. Reloading with
+        // Cues enabled and an explicit start position is the only way
+        // to land at the target for such files.
+        if (!seekable && req != null && isVodOrSeries(req.mediaType) && target > 3_000L) {
+            reloadForSeek(req, target, "unseekable")
+            return
+        }
         player.seekTo(target)
         _state.value = _state.value.copy(positionMs = target)
     }
 
-    fun seekTo(positionMs: Long) {
-        val player = _exoPlayer ?: return
-        player.seekTo(positionMs.coerceAtLeast(0L))
-        _state.value = _state.value.copy(positionMs = positionMs.coerceAtLeast(0L))
+    private fun reloadForSeek(req: PlaybackRequest, target: Long, why: String) {
+        seekReloadCount = 1
+        if (vodDisableMkvCuesSeek) {
+            // Re-enable Cues for this reload; if the varint error comes
+            // back, handlePlaybackFailure falls back to no-Cues again
+            // (and seekReloadCount stops any further automatic reload).
+            vodDisableMkvCuesSeek = false
+            mkvNoCuesUrls.remove(req.url)
+        }
+        pendingSeekTargetMs = target
+        pendingSeekAtMs = System.currentTimeMillis()
+        Log.d("BeamSeek", "reloadForSeek why=$why target=$target attempt=$seekReloadCount cuesDisabled=$vodDisableMkvCuesSeek")
+        _state.value = _state.value.copy(
+            isBuffering = true,
+            positionMs = target,
+            statusNotice = "Seeking...",
+            errorMessage = null
+        )
+        reconnectJob?.cancel()
+        reconnectJob = scope.launch {
+            runCatching {
+                exoPlayer.stop()
+                exoPlayer.clearMediaItems()
+            }
+            delay(150L)
+            loadUrl(
+                url = req.url,
+                startPositionMs = target,
+                forcedMime = null,
+                tsOnly = false,
+                isVod = true,
+                isMovieOrSeries = true
+            )
+        }
     }
 
     fun cycleAspectMode() {
@@ -1107,6 +1242,9 @@ class StreamPlayerController(
         val group = player.currentTracks.groups.getOrNull(option.groupIndex) ?: return
         player.trackSelectionParameters = player.trackSelectionParameters
             .buildUpon()
+            // Batch 4 (#18): re-enable the type first -- selecting a
+            // subtitle after choosing "Off" previously stayed disabled.
+            .setTrackTypeDisabled(option.trackType, false)
             .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, option.trackIndex))
             .build()
     }
@@ -1363,6 +1501,29 @@ class StreamPlayerController(
                 val player = _exoPlayer
                 if (player != null && player.isPlaying) {
                     val pos = player.currentPosition.coerceAtLeast(0L)
+                    lastKnownGoodPositionMs = pos
+                    val pending = pendingSeekTargetMs
+                    if (pending != null && kotlin.math.abs(pos - pending) <= 5_000L) {
+                        Log.d("BeamSeek", "seek landed pos=$pos target=$pending")
+                        pendingSeekTargetMs = null
+                    } else if (pending != null && pending > 15_000L && pos < 10_000L &&
+                        pos < pending - 10_000L &&
+                        System.currentTimeMillis() - pendingSeekAtMs in 3_000L..25_000L
+                    ) {
+                        // Batch 4.1: seek silently landed near 0 (unseekable
+                        // seek map / broken Cues) with no player error.
+                        val req = _state.value.currentRequest
+                        if (req != null && isVodOrSeries(req.mediaType) && seekReloadCount < 1) {
+                            Log.d("BeamSeek", "seek landed at $pos instead of $pending; reloading")
+                            reloadForSeek(req, pending, "landed-at-zero")
+                        } else {
+                            Log.d("BeamSeek", "seek failed pos=$pos target=$pending reloads=$seekReloadCount; giving up")
+                            pendingSeekTargetMs = null
+                            _state.value = _state.value.copy(
+                                statusNotice = "Seeking is not supported for this file/server"
+                            )
+                        }
+                    }
                     val dur = player.duration.coerceAtLeast(0L)
                     val cur = _state.value
                     // Only emit when position/duration actually changed to avoid unnecessary recompositions
