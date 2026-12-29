@@ -99,6 +99,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
@@ -1296,6 +1300,12 @@ private fun PlayerActionButton(
     val tint = tintOverride ?: if (active) glass.linkCyan else Color.White
     Row(
         modifier = Modifier
+            // Batch 4 (#20): expose as a button to TalkBack; the visible
+            // label doubles as the content description.
+            .semantics {
+                role = Role.Button
+                contentDescription = label
+            }
             .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(16.dp))
             .background(if (active) Color.White.copy(alpha = 0.16f) else Color.Transparent)
@@ -1354,7 +1364,9 @@ private fun PlayerPopoverMenu(
         ) {
             when (menuType) {
                 PlayerMenuType.CHANNELS -> {
-                    val list = channels.take(80)
+                    // Batch 4 (#18): LazyColumn only composes visible
+                    // rows, so the old take(80) cap just hid channels.
+                    val list = channels
                     items(list.size, key = { list[it].streamId }) { idx ->
                         val ch = list[idx]
                         val active = ch.streamId.toString() == playerState.currentRequest?.contentId

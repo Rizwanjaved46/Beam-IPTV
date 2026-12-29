@@ -492,6 +492,20 @@ private fun LoginFormView(
                     color = Color.White
                 )
             }
+
+            // Disclaimer (same wording as README.md)
+            Text(
+                text = "Beam IPTV is strictly a media player application. It does not " +
+                    "supply, endorse, or stream any media content. Users must provide " +
+                    "their own legally authorized IPTV subscription or server credentials.",
+                style = MaterialTheme.typography.labelSmall,
+                color = glass.textSecondary.copy(alpha = 0.75f),
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp)
+                    .testTag("login_disclaimer")
+            )
         }
     }
 }

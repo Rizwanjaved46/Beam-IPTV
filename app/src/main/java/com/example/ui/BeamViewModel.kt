@@ -86,7 +86,20 @@ enum class UploadDateFilter(val label: String) {
             LAST_24H -> nowSec - 86_400L
             LAST_7D -> nowSec - 7L * 86_400L
             LAST_30D -> nowSec - 30L * 86_400L
-            THIS_YEAR -> nowSec - 365L * 86_400L
+            // Batch 4 (#18): "This Year" means Jan 1 of the current
+            // calendar year (local time), not a rolling 365 days.
+            // Calendar instead of java.time: minSdk is 24.
+            THIS_YEAR -> {
+                val cal = java.util.Calendar.getInstance()
+                cal.timeInMillis = nowMs
+                cal.set(java.util.Calendar.MONTH, java.util.Calendar.JANUARY)
+                cal.set(java.util.Calendar.DAY_OF_MONTH, 1)
+                cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+                cal.set(java.util.Calendar.MINUTE, 0)
+                cal.set(java.util.Calendar.SECOND, 0)
+                cal.set(java.util.Calendar.MILLISECOND, 0)
+                cal.timeInMillis / 1000L
+            }
         }
     }
 }
@@ -304,11 +317,10 @@ class BeamViewModel(private val container: AppContainer) : ViewModel() {
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val epgWindowPrograms: StateFlow<List<EpgProgramEntity>> = run {
-        val now = System.currentTimeMillis()
-        repo.observeEpgWindow(now - 3_600_000L * 4, now + 3_600_000L * 12)
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    }
+    // Batch 4 (#22): epgWindowPrograms removed -- it was collected
+    // nowhere (verified across all screens); the guide UI uses
+    // activeChannelEpg / search instead. DAO+repository queries kept
+    // for a future guide grid.
 
     val activeSeriesEpisodes: StateFlow<List<EpisodeEntity>> = _activeSeriesDetail
         .flatMapLatest { s ->
