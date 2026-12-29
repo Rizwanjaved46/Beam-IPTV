@@ -35,6 +35,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -56,6 +57,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -82,6 +85,7 @@ import com.example.data.local.SeriesEntity
 import com.example.data.local.VodEntity
 import com.example.data.network.MetadataItem
 import com.example.data.network.XtreamApi
+import com.example.ui.CATALOG_PAGE_SIZE
 import com.example.ui.CATEGORY_ALL
 import com.example.ui.CATEGORY_FAVORITES
 import com.example.ui.CatalogSortMode
@@ -109,6 +113,7 @@ fun MoviesScreen(
     onCloseDetail: () -> Unit,
     onPlayVod: (VodEntity) -> Unit,
     onToggleFavorite: (VodEntity) -> Unit,
+    onLoadMore: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val glass = LocalBeamGlass.current
@@ -169,7 +174,21 @@ fun MoviesScreen(
                             }
                         }
                     } else {
+                        val gridState = rememberLazyGridState()
+                        // Batch 3 (#9): ask for the next page before the user
+                        // reaches the end of the currently loaded items.
+                        LaunchedEffect(gridState, items.size) {
+                            var requested = false
+                            snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
+                                .collect { lastVisible ->
+                                    if (!requested && items.size >= CATALOG_PAGE_SIZE && lastVisible >= items.size - 24) {
+                                        requested = true
+                                        onLoadMore()
+                                    }
+                                }
+                        }
                         LazyVerticalGrid(
+                            state = gridState,
                             columns = GridCells.Adaptive(minSize = 122.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -213,6 +232,7 @@ fun SeriesScreen(
     onCloseDetail: () -> Unit,
     onPlayEpisode: (SeriesEntity, EpisodeEntity) -> Unit,
     onToggleFavorite: (SeriesEntity) -> Unit,
+    onLoadMore: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val glass = LocalBeamGlass.current
@@ -274,7 +294,21 @@ fun SeriesScreen(
                             }
                         }
                     } else {
+                        val gridState = rememberLazyGridState()
+                        // Batch 3 (#9): ask for the next page before the user
+                        // reaches the end of the currently loaded items.
+                        LaunchedEffect(gridState, items.size) {
+                            var requested = false
+                            snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
+                                .collect { lastVisible ->
+                                    if (!requested && items.size >= CATALOG_PAGE_SIZE && lastVisible >= items.size - 24) {
+                                        requested = true
+                                        onLoadMore()
+                                    }
+                                }
+                        }
                         LazyVerticalGrid(
+                            state = gridState,
                             columns = GridCells.Adaptive(minSize = 122.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),

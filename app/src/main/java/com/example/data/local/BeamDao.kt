@@ -80,7 +80,7 @@ interface BeamDao {
     @Query("SELECT * FROM live_channels WHERE streamId IN (SELECT CAST(contentId AS INTEGER) FROM favorites WHERE mediaType = 'LIVE') ORDER BY num ASC")
     fun observeFavoriteLiveChannels(): Flow<List<LiveChannelEntity>>
 
-    @Query("SELECT * FROM live_channels WHERE name LIKE '%' || :query || '%' OR CAST(num AS TEXT) LIKE '%' || :query || '%' ORDER BY num ASC LIMIT 120")
+    @Query("SELECT * FROM live_channels WHERE name LIKE '%' || :query || '%' ESCAPE '\\' OR CAST(num AS TEXT) LIKE '%' || :query || '%' ESCAPE '\\' ORDER BY num ASC LIMIT 120")
     fun searchLiveChannels(query: String): Flow<List<LiveChannelEntity>>
 
     @Query("SELECT COUNT(*) FROM live_channels")
@@ -122,10 +122,10 @@ interface BeamDao {
             ELSE 0 END DESC,
             CASE WHEN :sortMode IN ('LATEST', 'PRIORITY') THEN streamId ELSE 0 END DESC,
             name COLLATE NOCASE ASC
-        LIMIT 600
+        LIMIT :limit
         """
     )
-    fun observeAllVodFiltered(sortMode: String, minAdded: Long): Flow<List<VodEntity>>
+    fun observeAllVodFiltered(sortMode: String, minAdded: Long, limit: Int): Flow<List<VodEntity>>
 
     @Query(
         """
@@ -139,9 +139,10 @@ interface BeamDao {
             ELSE 0 END DESC,
             CASE WHEN :sortMode IN ('LATEST', 'PRIORITY') THEN streamId ELSE 0 END DESC,
             name COLLATE NOCASE ASC
+        LIMIT :limit
         """
     )
-    fun observeVodByCategoryFiltered(categoryId: String, sortMode: String, minAdded: Long): Flow<List<VodEntity>>
+    fun observeVodByCategoryFiltered(categoryId: String, sortMode: String, minAdded: Long, limit: Int): Flow<List<VodEntity>>
 
     @Query(
         """
@@ -154,14 +155,15 @@ interface BeamDao {
                 (CASE WHEN added > 10000000000 THEN added / 1000 ELSE added END)
             ELSE 0 END DESC,
             name COLLATE NOCASE ASC
+        LIMIT :limit
         """
     )
-    fun observeFavoriteVodFiltered(sortMode: String, minAdded: Long): Flow<List<VodEntity>>
+    fun observeFavoriteVodFiltered(sortMode: String, minAdded: Long, limit: Int): Flow<List<VodEntity>>
 
     @Query("SELECT * FROM vod_items WHERE streamId IN (SELECT CAST(contentId AS INTEGER) FROM favorites WHERE mediaType = 'VOD') ORDER BY added DESC, streamId DESC, name COLLATE NOCASE ASC")
     fun observeFavoriteVod(): Flow<List<VodEntity>>
 
-    @Query("SELECT * FROM vod_items WHERE name LIKE '%' || :query || '%' OR plot LIKE '%' || :query || '%' ORDER BY added DESC, name COLLATE NOCASE ASC LIMIT 80")
+    @Query("SELECT * FROM vod_items WHERE name LIKE '%' || :query || '%' ESCAPE '\\' OR plot LIKE '%' || :query || '%' ESCAPE '\\' ORDER BY added DESC, name COLLATE NOCASE ASC LIMIT 80")
     fun searchVod(query: String): Flow<List<VodEntity>>
 
     @Query("SELECT COUNT(*) FROM vod_items")
@@ -206,10 +208,10 @@ interface BeamDao {
             ELSE 0 END DESC,
             CASE WHEN :sortMode IN ('LATEST', 'PRIORITY') THEN seriesId ELSE 0 END DESC,
             name COLLATE NOCASE ASC
-        LIMIT 600
+        LIMIT :limit
         """
     )
-    fun observeAllSeriesFiltered(sortMode: String, minModified: Long): Flow<List<SeriesEntity>>
+    fun observeAllSeriesFiltered(sortMode: String, minModified: Long, limit: Int): Flow<List<SeriesEntity>>
 
     @Query(
         """
@@ -223,9 +225,10 @@ interface BeamDao {
             ELSE 0 END DESC,
             CASE WHEN :sortMode IN ('LATEST', 'PRIORITY') THEN seriesId ELSE 0 END DESC,
             name COLLATE NOCASE ASC
+        LIMIT :limit
         """
     )
-    fun observeSeriesByCategoryFiltered(categoryId: String, sortMode: String, minModified: Long): Flow<List<SeriesEntity>>
+    fun observeSeriesByCategoryFiltered(categoryId: String, sortMode: String, minModified: Long, limit: Int): Flow<List<SeriesEntity>>
 
     @Query(
         """
@@ -238,14 +241,15 @@ interface BeamDao {
                 (CASE WHEN lastModified > 10000000000 THEN lastModified / 1000 ELSE lastModified END)
             ELSE 0 END DESC,
             name COLLATE NOCASE ASC
+        LIMIT :limit
         """
     )
-    fun observeFavoriteSeriesFiltered(sortMode: String, minModified: Long): Flow<List<SeriesEntity>>
+    fun observeFavoriteSeriesFiltered(sortMode: String, minModified: Long, limit: Int): Flow<List<SeriesEntity>>
 
     @Query("SELECT * FROM series_items WHERE seriesId IN (SELECT CAST(contentId AS INTEGER) FROM favorites WHERE mediaType = 'SERIES') ORDER BY lastModified DESC, seriesId DESC, name COLLATE NOCASE ASC")
     fun observeFavoriteSeries(): Flow<List<SeriesEntity>>
 
-    @Query("SELECT * FROM series_items WHERE name LIKE '%' || :query || '%' OR plot LIKE '%' || :query || '%' ORDER BY lastModified DESC, name COLLATE NOCASE ASC LIMIT 80")
+    @Query("SELECT * FROM series_items WHERE name LIKE '%' || :query || '%' ESCAPE '\\' OR plot LIKE '%' || :query || '%' ESCAPE '\\' ORDER BY lastModified DESC, name COLLATE NOCASE ASC LIMIT 80")
     fun searchSeries(query: String): Flow<List<SeriesEntity>>
 
     @Query("SELECT COUNT(*) FROM series_items")
@@ -280,7 +284,7 @@ interface BeamDao {
     @Query("SELECT * FROM epg_programs WHERE endUtcMs > :windowStartMs AND startUtcMs < :windowEndMs ORDER BY startUtcMs ASC")
     fun observeEpgWindow(windowStartMs: Long, windowEndMs: Long): Flow<List<EpgProgramEntity>>
 
-    @Query("SELECT * FROM epg_programs WHERE title LIKE '%' || :query || '%' OR description LIKE '%' || :query || '%' ORDER BY startUtcMs ASC LIMIT 60")
+    @Query("SELECT * FROM epg_programs WHERE title LIKE '%' || :query || '%' ESCAPE '\\' OR description LIKE '%' || :query || '%' ESCAPE '\\' ORDER BY startUtcMs ASC LIMIT 60")
     fun searchEpg(query: String): Flow<List<EpgProgramEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

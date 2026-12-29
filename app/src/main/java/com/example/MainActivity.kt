@@ -171,7 +171,6 @@ private fun BeamAppRoot(
     val isFullscreen by viewModel.isFullscreenPlayer.collectAsStateWithLifecycle()
     val syncProgress by viewModel.syncProgress.collectAsStateWithLifecycle()
 
-    val playerState by viewModel.playerState.collectAsStateWithLifecycle()
     val liveViewMode by viewModel.liveViewMode.collectAsStateWithLifecycle()
     val liveCategories by viewModel.liveCategories.collectAsStateWithLifecycle()
     val selectedLiveCat by viewModel.selectedLiveCategory.collectAsStateWithLifecycle()
@@ -181,7 +180,6 @@ private fun BeamAppRoot(
     val seriesCount by viewModel.seriesCount.collectAsStateWithLifecycle()
     val favLiveCount by viewModel.favLiveCount.collectAsStateWithLifecycle()
     val filteredLive by viewModel.filteredLiveChannels.collectAsStateWithLifecycle()
-    val allLive by viewModel.allLiveChannels.collectAsStateWithLifecycle()
     val selectedChannel by viewModel.selectedLiveChannel.collectAsStateWithLifecycle()
     val upcomingEpg by viewModel.activeChannelEpg.collectAsStateWithLifecycle()
 
@@ -281,6 +279,11 @@ private fun BeamAppRoot(
                     Box(modifier = Modifier.fillMaxSize().background(glass.canvas))
                 }
                 "player" -> {
+                    // Batch 3 (#9): collect the 1s player ticker (and the full
+                    // channel list fallback) only in the player branch, not at
+                    // the root, so it cannot recompose the whole shell.
+                    val playerState by viewModel.playerState.collectAsStateWithLifecycle()
+                    val allLive by viewModel.allLiveChannels.collectAsStateWithLifecycle()
                     val currentIsFav = when (playerState.currentRequest?.mediaType) {
                         com.example.data.local.MediaType.LIVE -> favLiveIds.contains(playerState.currentRequest?.contentId)
                         com.example.data.local.MediaType.VOD -> favVodIds.contains(playerState.currentRequest?.contentId)
@@ -399,7 +402,9 @@ private fun BeamAppRoot(
                                         onOpenLiveTv = { viewModel.selectTab(BeamTab.LIVE_TV) },
                                         onOpenAccountModal = viewModel::openAccountModal
                                     )
-                                    BeamTab.LIVE_TV -> LiveTvScreen(
+                                    BeamTab.LIVE_TV -> {
+                                        val playerState by viewModel.playerState.collectAsStateWithLifecycle()
+                                        LiveTvScreen(
                                         isConfigured = prefs.account.isConfigured,
                                         viewMode = liveViewMode,
                                         categoriesPinned = prefs.categoriesPinned,
@@ -424,7 +429,8 @@ private fun BeamAppRoot(
                                         onRefreshChannelEpg = viewModel::refreshEpgOnly,
                                         onPlayCatchUp = viewModel::playCatchUpProgram,
                                         onOpenAccountModal = viewModel::openAccountModal
-                                    )
+                                        )
+                                    }
                                     BeamTab.MOVIES -> MoviesScreen(
                                         categories = vodCategories,
                                         selectedCategoryId = selectedVodCat,
@@ -439,7 +445,8 @@ private fun BeamAppRoot(
                                         onOpenDetail = viewModel::openVodDetail,
                                         onCloseDetail = viewModel::closeVodDetail,
                                         onPlayVod = { v -> viewModel.playVod(v, resumeFromSaved = true) },
-                                        onToggleFavorite = viewModel::toggleVodFavorite
+                                        onToggleFavorite = viewModel::toggleVodFavorite,
+                                        onLoadMore = viewModel::loadMoreVod
                                     )
                                     BeamTab.SERIES -> SeriesScreen(
                                         categories = seriesCategories,
@@ -456,7 +463,8 @@ private fun BeamAppRoot(
                                         onOpenDetail = viewModel::openSeriesDetail,
                                         onCloseDetail = viewModel::closeSeriesDetail,
                                         onPlayEpisode = { s, ep -> viewModel.playEpisode(s, ep, resumeFromSaved = true) },
-                                        onToggleFavorite = viewModel::toggleSeriesFavorite
+                                        onToggleFavorite = viewModel::toggleSeriesFavorite,
+                                        onLoadMore = viewModel::loadMoreSeries
                                     )
                                     BeamTab.FAVORITES -> FavoritesScreen(
                                         favoriteLive = favLiveItems,
