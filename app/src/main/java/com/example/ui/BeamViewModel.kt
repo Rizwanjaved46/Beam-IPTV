@@ -41,6 +41,17 @@ import kotlinx.coroutines.launch
 const val CATEGORY_ALL = "__ALL__"
 const val CATEGORY_FAVORITES = "__FAV__"
 
+// Batch 3 (#9): catalog page size / hard cap for the growing-LIMIT grid query.
+const val CATALOG_PAGE_SIZE = 600
+const val CATALOG_MAX_LIMIT = 12_000
+
+private data class CatalogQuery(
+    val categoryId: String,
+    val sort: CatalogSortMode,
+    val minEpoch: Long,
+    val limit: Int
+)
+
 enum class LiveViewMode {
     GRID,
     SPLIT
@@ -150,6 +161,20 @@ class BeamViewModel(private val container: AppContainer) : ViewModel() {
     private val _seriesDateFilter = MutableStateFlow(UploadDateFilter.ALL_DATES)
     val seriesDateFilter: StateFlow<UploadDateFilter> = _seriesDateFilter.asStateFlow()
 
+    // Batch 3 (#9): catalog grids load in pages instead of a silent LIMIT 600
+    // truncation (or an unbounded full-table list). The limit grows as the
+    // user scrolls near the end and resets when category/sort/filter changes.
+    private val _vodLimit = MutableStateFlow(CATALOG_PAGE_SIZE)
+    private val _seriesLimit = MutableStateFlow(CATALOG_PAGE_SIZE)
+
+    fun loadMoreVod() {
+        _vodLimit.value = (_vodLimit.value + CATALOG_PAGE_SIZE).coerceAtMost(CATALOG_MAX_LIMIT)
+    }
+
+    fun loadMoreSeries() {
+        _seriesLimit.value = (_seriesLimit.value + CATALOG_PAGE_SIZE).coerceAtMost(CATALOG_MAX_LIMIT)
+    }
+
     private val _activeVodDetail = MutableStateFlow<VodEntity?>(null)
     val activeVodDetail: StateFlow<VodEntity?> = _activeVodDetail.asStateFlow()
 
@@ -224,28 +249,30 @@ class BeamViewModel(private val container: AppContainer) : ViewModel() {
     val filteredVodItems: StateFlow<List<VodEntity>> = combine(
         _selectedVodCategory,
         _vodSortMode,
-        _vodDateFilter
-    ) { catId, sort, dateFilter ->
-        Triple(catId, sort, dateFilter.minEpochSeconds())
-    }.flatMapLatest { (catId, sort, minEpoch) ->
-        when (catId) {
-            CATEGORY_ALL -> repo.observeAllVod(sort.name, minEpoch)
-            CATEGORY_FAVORITES -> repo.observeFavoriteVodFiltered(sort.name, minEpoch)
-            else -> repo.observeVodByCategory(catId, sort.name, minEpoch)
+        _vodDateFilter,
+        _vodLimit
+    ) { catId, sort, dateFilter, limit ->
+        CatalogQuery(catId, sort, dateFilter.minEpochSeconds(), limit)
+    }.flatMapLatest { q ->
+        when (q.categoryId) {
+            CATEGORY_ALL -> repo.observeAllVod(q.sort.name, q.minEpoch, q.limit)
+            CATEGORY_FAVORITES -> repo.observeFavoriteVodFiltered(q.sort.name, q.minEpoch, q.limit)
+            else -> repo.observeVodByCategory(q.categoryId, q.sort.name, q.minEpoch, q.limit)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val filteredSeriesItems: StateFlow<List<SeriesEntity>> = combine(
         _selectedSeriesCategory,
         _seriesSortMode,
-        _seriesDateFilter
-    ) { catId, sort, dateFilter ->
-        Triple(catId, sort, dateFilter.minEpochSeconds())
-    }.flatMapLatest { (catId, sort, minEpoch) ->
-        when (catId) {
-            CATEGORY_ALL -> repo.observeAllSeries(sort.name, minEpoch)
-            CATEGORY_FAVORITES -> repo.observeFavoriteSeriesFiltered(sort.name, minEpoch)
-            else -> repo.observeSeriesByCategory(catId, sort.name, minEpoch)
+        _seriesDateFilter,
+        _seriesLimit
+    ) { catId, sort, dateFilter, limit ->
+        CatalogQuery(catId, sort, dateFilter.minEpochSeconds(), limit)
+    }.flatMapLatest { q ->
+        when (q.categoryId) {
+            CATEGORY_ALL -> repo.observeAllSeries(q.sort.name, q.minEpoch, q.limit)
+            CATEGORY_FAVORITES -> repo.observeFavoriteSeriesFiltered(q.sort.name, q.minEpoch, q.limit)
+            else -> repo.observeSeriesByCategory(q.categoryId, q.sort.name, q.minEpoch, q.limit)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -711,26 +738,32 @@ class BeamViewModel(private val container: AppContainer) : ViewModel() {
     // VOD & Series actions
     fun selectVodCategory(categoryId: String) {
         _selectedVodCategory.value = categoryId
+        _vodLimit.value = CATALOG_PAGE_SIZE
     }
 
     fun setVodSortMode(mode: CatalogSortMode) {
         _vodSortMode.value = mode
+        _vodLimit.value = CATALOG_PAGE_SIZE
     }
 
     fun setVodDateFilter(filter: UploadDateFilter) {
         _vodDateFilter.value = filter
+        _vodLimit.value = CATALOG_PAGE_SIZE
     }
 
     fun selectSeriesCategory(categoryId: String) {
         _selectedSeriesCategory.value = categoryId
+        _seriesLimit.value = CATALOG_PAGE_SIZE
     }
 
     fun setSeriesSortMode(mode: CatalogSortMode) {
         _seriesSortMode.value = mode
+        _seriesLimit.value = CATALOG_PAGE_SIZE
     }
 
     fun setSeriesDateFilter(filter: UploadDateFilter) {
         _seriesDateFilter.value = filter
+        _seriesLimit.value = CATALOG_PAGE_SIZE
     }
 
     fun openVodDetail(vod: VodEntity) {

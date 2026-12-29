@@ -49,21 +49,21 @@ class BeamRepository(
     fun observeFavoriteLive(): Flow<List<LiveChannelEntity>> = dao.observeFavoriteLiveChannels()
     fun observeLiveCount(): Flow<Int> = dao.observeLiveCount()
 
-    fun observeAllVod(sortMode: String, minAdded: Long): Flow<List<VodEntity>> =
-        dao.observeAllVodFiltered(sortMode, minAdded)
-    fun observeVodByCategory(categoryId: String, sortMode: String, minAdded: Long): Flow<List<VodEntity>> =
-        dao.observeVodByCategoryFiltered(categoryId, sortMode, minAdded)
-    fun observeFavoriteVodFiltered(sortMode: String, minAdded: Long): Flow<List<VodEntity>> =
-        dao.observeFavoriteVodFiltered(sortMode, minAdded)
+    fun observeAllVod(sortMode: String, minAdded: Long, limit: Int): Flow<List<VodEntity>> =
+        dao.observeAllVodFiltered(sortMode, minAdded, limit)
+    fun observeVodByCategory(categoryId: String, sortMode: String, minAdded: Long, limit: Int): Flow<List<VodEntity>> =
+        dao.observeVodByCategoryFiltered(categoryId, sortMode, minAdded, limit)
+    fun observeFavoriteVodFiltered(sortMode: String, minAdded: Long, limit: Int): Flow<List<VodEntity>> =
+        dao.observeFavoriteVodFiltered(sortMode, minAdded, limit)
     fun observeFavoriteVod(): Flow<List<VodEntity>> = dao.observeFavoriteVod()
     fun observeVodCount(): Flow<Int> = dao.observeVodCount()
 
-    fun observeAllSeries(sortMode: String, minModified: Long): Flow<List<SeriesEntity>> =
-        dao.observeAllSeriesFiltered(sortMode, minModified)
-    fun observeSeriesByCategory(categoryId: String, sortMode: String, minModified: Long): Flow<List<SeriesEntity>> =
-        dao.observeSeriesByCategoryFiltered(categoryId, sortMode, minModified)
-    fun observeFavoriteSeriesFiltered(sortMode: String, minModified: Long): Flow<List<SeriesEntity>> =
-        dao.observeFavoriteSeriesFiltered(sortMode, minModified)
+    fun observeAllSeries(sortMode: String, minModified: Long, limit: Int): Flow<List<SeriesEntity>> =
+        dao.observeAllSeriesFiltered(sortMode, minModified, limit)
+    fun observeSeriesByCategory(categoryId: String, sortMode: String, minModified: Long, limit: Int): Flow<List<SeriesEntity>> =
+        dao.observeSeriesByCategoryFiltered(categoryId, sortMode, minModified, limit)
+    fun observeFavoriteSeriesFiltered(sortMode: String, minModified: Long, limit: Int): Flow<List<SeriesEntity>> =
+        dao.observeFavoriteSeriesFiltered(sortMode, minModified, limit)
     fun observeFavoriteSeries(): Flow<List<SeriesEntity>> = dao.observeFavoriteSeries()
     fun observeSeriesCount(): Flow<Int> = dao.observeSeriesCount()
 
@@ -86,10 +86,18 @@ class BeamRepository(
     fun observeFavoriteIds(type: MediaType): Flow<List<String>> = dao.observeFavoriteIds(type.name)
     fun observeFavoriteCount(type: MediaType): Flow<Int> = dao.observeFavoriteCount(type.name)
 
-    fun searchLive(query: String): Flow<List<LiveChannelEntity>> = dao.searchLiveChannels(query)
-    fun searchVod(query: String): Flow<List<VodEntity>> = dao.searchVod(query)
-    fun searchSeries(query: String): Flow<List<SeriesEntity>> = dao.searchSeries(query)
-    fun searchEpg(query: String): Flow<List<EpgProgramEntity>> = dao.searchEpg(query)
+    // Escape LIKE metacharacters so a user typing % or _ searches for those
+    // characters literally instead of matching everything (Batch 3, #10).
+    // DAO search queries declare ESCAPE '\\' to match.
+    private fun escapeLike(query: String): String = query
+        .replace("\\", "\\\\")
+        .replace("%", "\\%")
+        .replace("_", "\\_")
+
+    fun searchLive(query: String): Flow<List<LiveChannelEntity>> = dao.searchLiveChannels(escapeLike(query))
+    fun searchVod(query: String): Flow<List<VodEntity>> = dao.searchVod(escapeLike(query))
+    fun searchSeries(query: String): Flow<List<SeriesEntity>> = dao.searchSeries(escapeLike(query))
+    fun searchEpg(query: String): Flow<List<EpgProgramEntity>> = dao.searchEpg(escapeLike(query))
 
     suspend fun verifyAndSaveAccount(input: AccountProfile): Result<AccountProfile> =
         withContext(Dispatchers.IO) {

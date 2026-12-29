@@ -510,6 +510,50 @@ class StreamPlayerController(
         player.playWhenReady = resumePlayWhenReady
     }
 
+    // Batch 3 (#11): remember the winning probe combination per server host
+    // so the next failure usually needs a single probe instead of a storm.
+    // Only host:port, User-Agent, engine and candidate index are stored --
+    // never the stream URL (it contains account credentials).
+    private data class RememberedProbe(val urlIndex: Int, val userAgent: String, val usePlatformHttp: Boolean)
+
+    private fun probePrefs() =
+        context.getSharedPreferences("beam_probe", Context.MODE_PRIVATE)
+
+    private fun probeHostKey(url: String): String? {
+        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return null
+        val host = uri.host ?: return null
+        return if (uri.port > 0) "$host:${uri.port}" else host
+    }
+
+    private fun loadRememberedProbe(url: String): RememberedProbe? {
+        val key = probeHostKey(url) ?: return null
+        val prefs = probePrefs()
+        val ua = prefs.getString("$key|ua", null)?.takeIf { it.isNotBlank() } ?: return null
+        return RememberedProbe(
+            urlIndex = prefs.getInt("$key|idx", 0),
+            userAgent = ua,
+            usePlatformHttp = prefs.getBoolean("$key|platform", false)
+        )
+    }
+
+    private fun clearRememberedProbe(url: String) {
+        val key = probeHostKey(url) ?: return
+        probePrefs().edit()
+            .remove("$key|ua")
+            .remove("$key|idx")
+            .remove("$key|platform")
+            .apply()
+    }
+
+    private fun saveRememberedProbe(url: String, urlIndex: Int, userAgent: String, usePlatformHttp: Boolean) {
+        val key = probeHostKey(url) ?: return
+        probePrefs().edit()
+            .putString("$key|ua", userAgent)
+            .putInt("$key|idx", urlIndex)
+            .putBoolean("$key|platform", usePlatformHttp)
+            .apply()
+    }
+
     private fun shortUaLabel(ua: String): String =
         UserAgentPreset.entries.firstOrNull { it.headerValue == ua }?.label ?: ua.take(18)
 
@@ -544,13 +588,23 @@ class StreamPlayerController(
 
             val probes = mutableListOf<Pair<String, IptvHttp.StreamProbeResult>>()
             var winner: Pair<String, IptvHttp.StreamProbeResult>? = null
+            // Batch 3 (#11): hard cap on probes per failure (was up to ~10:
+            // 3 URL variants + platform retry + 4 UAs + platform retries),
+            // which can trip max_connections: 1 accounts. Stop immediately
+            // on 401/403 -- more probes only make a lockout worse.
+            val maxProbes = 6
+            var authBlocked = false
+            val triedCombos = mutableSetOf<Triple<String, String, Boolean>>()
 
             suspend fun tryProbe(
                 url: String,
                 ua: String,
                 usePlatform: Boolean,
-                notice: String
+                notice: String,
+                isRemembered: Boolean = false
             ): IptvHttp.StreamProbeResult? {
+                if (winner != null || authBlocked || probes.size >= maxProbes) return null
+                if (!triedCombos.add(Triple(url, ua, usePlatform))) return null
                 _state.value = _state.value.copy(isBuffering = true, statusNotice = notice, errorMessage = null)
                 val res = withContext(Dispatchers.IO) {
                     if (usePlatform) {
@@ -566,6 +620,17 @@ class StreamPlayerController(
                         "TSProbe engine=$engine ua=${shortUaLabel(res.userAgentUsed)} code=${res.httpCode} redir=${res.redirected} ct=${res.contentType} cl=${res.contentLength} srv=${res.serverHeader} bytes=${res.firstBytes.size} ts=${res.looksLikeMpegTs} hls=${res.looksLikeHls} snippet=${safeSnippet(res.previewText)}"
                     )
                     probes.add(url to res)
+                    if (res.httpCode == 401 || res.httpCode == 403) {
+                        if (isRemembered) {
+                            // Stale remembered combination (server policy or
+                            // account changed): forget it and let the normal
+                            // probe sequence run instead of locking the user
+                            // into a combination that now gets rejected.
+                            clearRememberedProbe(url)
+                        } else {
+                            authBlocked = true
+                        }
+                    }
                     if (res.looksLikeMpegTs) {
                         winner = url to res
                     }
@@ -573,22 +638,38 @@ class StreamPlayerController(
                 return res
             }
 
-            // 1) Try each TS URL variant with current UA on OkHttp (only abort early on 401 auth failure)
-            for ((idx, u) in urls.withIndex()) {
-                val p = tryProbe(u, currentUa, false, "Finding stream (${idx + 1}/${urls.size})...")
-                if (winner != null) break
-                if (p?.httpCode == 401) break
-                delay(80L)
+            // 0) Remembered winning combination for this server first.
+            val remembered = loadRememberedProbe(urls.first())
+            if (remembered != null) {
+                val rememberedUrl = urls.getOrElse(remembered.urlIndex) { urls.first() }
+                tryProbe(
+                    rememberedUrl,
+                    remembered.userAgent,
+                    remembered.usePlatformHttp,
+                    "Finding stream...",
+                    isRemembered = true
+                )
+                if (winner == null && !authBlocked) delay(80L)
+            }
+
+            // 1) Try each TS URL variant with current UA on OkHttp.
+            //    Aborts on 401/403 (authBlocked) and at the probe cap.
+            if (winner == null && !authBlocked) {
+                for ((idx, u) in urls.withIndex()) {
+                    tryProbe(u, currentUa, false, "Finding stream (${idx + 1}/${urls.size})...")
+                    if (winner != null || authBlocked) break
+                    delay(80L)
+                }
             }
 
             // 2) If OkHttp got empty HTTP 200 / rejection, try platform HttpURLConnection
-            if (winner == null) {
+            if (winner == null && !authBlocked) {
                 tryProbe(urls.first(), currentUa, true, "Trying native HTTP engine...")
-                if (winner == null) delay(80L)
+                if (winner == null && !authBlocked) delay(80L)
             }
 
             // 3) Probe top player User-Agents concisely using the fast probeClient
-            if (winner == null) {
+            if (winner == null && !authBlocked) {
                 val priorityUas = listOf(
                     UserAgentPreset.VLC.headerValue,
                     UserAgentPreset.LAVF.headerValue,
@@ -599,13 +680,13 @@ class StreamPlayerController(
                 for (ua in priorityUas) {
                     val label = shortUaLabel(ua)
                     val p = tryProbe(firstUrl, ua, false, "Trying $label...")
-                    if (winner != null) break
+                    if (winner != null || authBlocked) break
                     if (p?.httpCode == 200 && p.firstBytes.isEmpty() &&
                         (ua == UserAgentPreset.VLC.headerValue || ua == UserAgentPreset.LAVF.headerValue)
                     ) {
                         delay(80L)
                         tryProbe(firstUrl, ua, true, "Trying $label (HTTP)...")
-                        if (winner != null) break
+                        if (winner != null || authBlocked) break
                     }
                     delay(80L)
                 }
@@ -617,6 +698,12 @@ class StreamPlayerController(
                 activeUaOverride = winRes.userAgentUsed
                 preferPlatformHttp = winRes.usedPlatformHttp
                 candidateIndex = urls.indexOf(winUrl).coerceAtLeast(0)
+                saveRememberedProbe(
+                    url = winUrl,
+                    urlIndex = candidateIndex,
+                    userAgent = winRes.userAgentUsed,
+                    usePlatformHttp = winRes.usedPlatformHttp
+                )
                 val engineLabel = if (winRes.usedPlatformHttp) "HTTP" else "TS"
                 _state.value = _state.value.copy(
                     isBuffering = true,
@@ -641,6 +728,9 @@ class StreamPlayerController(
             val detail = when {
                 probes.any { it.second.looksLikeHls } ->
                     "Server sent HLS playlist instead of MPEG-TS (HTTP ${first?.httpCode ?: 200})."
+                probes.any { it.second.httpCode == 401 || it.second.httpCode == 403 } ->
+                    "Stream access denied (HTTP ${probes.first { it.second.httpCode == 401 || it.second.httpCode == 403 }.second.httpCode}). " +
+                        "Check account expiry or active connections, then try again."
                 first != null && first.httpCode >= 400 ->
                     "Server rejected the stream (HTTP ${first.httpCode}). " +
                         "Check your account, connection limit, or try another channel."
