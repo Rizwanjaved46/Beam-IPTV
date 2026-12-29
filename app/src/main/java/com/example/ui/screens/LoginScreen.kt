@@ -168,7 +168,8 @@ private fun LoginFormView(
     var profileName by remember(account.profileName) { mutableStateOf(account.profileName) }
     var serverUrl by remember(account.serverUrl) { mutableStateOf(account.serverUrl) }
     var username by remember(account.username) { mutableStateOf(account.username) }
-    var password by remember(account.password) { mutableStateOf(account.password) }
+    // Never pre-fill the saved password; blank reuses it for the same account.
+    var password by remember(account.username) { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var selectedUa by remember(currentUserAgent) { mutableStateOf(currentUserAgent) }
 
@@ -361,7 +362,7 @@ private fun LoginFormView(
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it },
-                    label = { Text("Password", maxLines = 1) },
+                    label = { Text(if (account.isConfigured) "Password (blank = saved)" else "Password", maxLines = 1) },
                     singleLine = true,
                     colors = fieldColors,
                     shape = RoundedCornerShape(14.dp),
@@ -382,6 +383,17 @@ private fun LoginFormView(
                     ),
                     keyboardActions = KeyboardActions(onDone = { submit() }),
                     modifier = Modifier.weight(1f).testTag("login_password_input")
+                )
+            }
+
+            if (serverUrl.isNotBlank() &&
+                !serverUrl.trim().startsWith("https://", ignoreCase = true)
+            ) {
+                Text(
+                    text = "⚠ This server may use HTTP: your username and password " +
+                        "would be sent unencrypted. HTTPS is tried first when no scheme is entered.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = glass.liveRed
                 )
             }
 

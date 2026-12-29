@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -340,4 +341,75 @@ interface BeamDao {
 
     @Query("DELETE FROM categories")
     suspend fun nukeCategories()
+
+    @Query("DELETE FROM favorites")
+    suspend fun nukeFavorites()
+
+    @Query("DELETE FROM watch_progress")
+    suspend fun nukeWatchProgress()
+
+    // --- Sync merge helpers (Batch 1: sync safety) ---
+
+    @Query("SELECT * FROM vod_items WHERE detailLoaded = 1 AND metadataJson != ''")
+    suspend fun getEnrichedVodItems(): List<VodEntity>
+
+    @Query("SELECT * FROM series_items WHERE detailLoaded = 1 AND metadataJson != ''")
+    suspend fun getEnrichedSeriesItems(): List<SeriesEntity>
+
+    @Query("SELECT streamId FROM vod_items")
+    suspend fun getAllVodIds(): List<Int>
+
+    @Query("SELECT seriesId FROM series_items")
+    suspend fun getAllSeriesIds(): List<Int>
+
+    @Query("DELETE FROM vod_items WHERE streamId IN (:ids)")
+    suspend fun deleteVodByIds(ids: List<Int>)
+
+    @Query("DELETE FROM series_items WHERE seriesId IN (:ids)")
+    suspend fun deleteSeriesByIds(ids: List<Int>)
+
+    @Query("DELETE FROM episodes WHERE seriesId NOT IN (SELECT seriesId FROM series_items)")
+    suspend fun deleteOrphanEpisodes()
+
+    /** Atomically replace Live categories + channels. */
+    @Transaction
+    suspend fun replaceLiveCatalog(
+        mediaType: String,
+        categories: List<CategoryEntity>,
+        channels: List<LiveChannelEntity>
+    ) {
+        clearCategories(mediaType)
+        insertCategories(categories)
+        clearLiveChannels()
+        channels.chunked(500).forEach { insertLiveChannels(it) }
+    }
+
+    /** Atomically merge Movies: upsert fetched rows, delete only stale ids. */
+    @Transaction
+    suspend fun mergeVodCatalog(
+        mediaType: String,
+        categories: List<CategoryEntity>,
+        items: List<VodEntity>,
+        staleIds: List<Int>
+    ) {
+        clearCategories(mediaType)
+        insertCategories(categories)
+        items.chunked(500).forEach { insertVodItems(it) }
+        staleIds.chunked(500).forEach { deleteVodByIds(it) }
+    }
+
+    /** Atomically merge Series: upsert fetched rows, delete only stale ids. */
+    @Transaction
+    suspend fun mergeSeriesCatalog(
+        mediaType: String,
+        categories: List<CategoryEntity>,
+        items: List<SeriesEntity>,
+        staleIds: List<Int>
+    ) {
+        clearCategories(mediaType)
+        insertCategories(categories)
+        items.chunked(500).forEach { insertSeriesItems(it) }
+        staleIds.chunked(500).forEach { deleteSeriesByIds(it) }
+        deleteOrphanEpisodes()
+    }
 }

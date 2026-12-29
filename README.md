@@ -23,7 +23,7 @@ A modern, fast **Liquid Glass** IPTV player built natively for **Android phones,
   - Full **Android TV Leanback** support with TV banner and **D-pad remote** navigation (including channel up/down, seek, and play/pause shortcuts).
 - **Security & Minimal Permissions**
   - Login credentials (`serverUrl`, `username`, `password`) are encrypted locally using the hardware-backed **Android Keystore (AES-256-GCM)**.
-  - Saved preferences are excluded from Android cloud backups and device transfers.
+  - Saved preferences and the local catalog database (channels, favorites, watch history) are excluded from Android cloud backups and device transfers.
   - Requests only `INTERNET` and `ACCESS_NETWORK_STATE` — no storage, location, camera, microphone, or overlay permissions.
 - **Built-In GitHub Releases Updates**
   - Automatically checks [Rizwanjaved46/Beam-IPTV Releases](https://github.com/Rizwanjaved46/Beam-IPTV/releases) on launch or manually via **Settings → Check for Updates**.

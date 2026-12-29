@@ -32,7 +32,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -121,9 +120,9 @@ fun SettingsScreen(
                 Text(
                     text = if (prefs.account.isConfigured) {
                         if (prefs.account.profileName.isNotBlank()) {
-                            "${prefs.account.displayName} (${prefs.account.username}) · ${prefs.account.serverUrl}"
+                            "${prefs.account.displayName} (${maskUsername(prefs.account.username)}) · ${maskServer(prefs.account.serverUrl)}"
                         } else {
-                            "${prefs.account.username} · ${prefs.account.serverUrl}"
+                            "${maskUsername(prefs.account.username)} · ${maskServer(prefs.account.serverUrl)}"
                         }
                     } else {
                         "No Xtream Codes account connected yet."
@@ -278,30 +277,22 @@ fun SettingsScreen(
 
         // App Updates (GitHub Releases)
         item {
-            var repoInput by remember(prefs.githubRepo) { mutableStateOf(prefs.githubRepo) }
+            // Update source is pinned to the official repo (read-only).
             SettingsSectionCard(title = "App Updates (GitHub Releases)", icon = Icons.Rounded.SystemUpdate) {
                 Text(
                     text = "Installed: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
                     style = MaterialTheme.typography.bodySmall,
                     color = glass.textSecondary
                 )
-                OutlinedTextField(
-                    value = repoInput,
-                    onValueChange = { repoInput = it },
-                    label = { Text("GitHub Repository (owner/repo)") },
-                    placeholder = { Text("Rizwanjaved46/Beam-IPTV") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("settings_github_repo_input")
+                Text(
+                    text = "Source: ${prefs.githubRepo} (pinned for your security)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = glass.textSecondary
                 )
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    ActionPill(
-                        label = "Save Repo",
-                        testTag = "settings_save_repo_button",
-                        onClick = { onSaveGithubRepo(repoInput) }
-                    )
                     ActionPill(
                         label = if (updateCheckState is UpdateCheckResult.Checking) "Checking..." else "Check for Updates",
                         primary = true,
@@ -321,7 +312,8 @@ fun SettingsScreen(
                         color = glass.statusGreen
                     )
                     is UpdateCheckResult.UpdateAvailable -> Text(
-                        text = "Update ${updateCheckState.release.tagName} available!",
+                        text = "Update ${updateCheckState.release.tagName} available!" +
+                            (updateCheckState.release.sha256?.let { "\nSHA-256: $it" } ?: ""),
                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
                         color = glass.linkCyan
                     )
@@ -475,4 +467,22 @@ private fun ActionPill(
             color = if (primary) Color.White else glass.textPrimary
         )
     }
+}
+
+
+/** "rizwan123" -> "ri•••" so screenshots don't leak the full username. */
+private fun maskUsername(username: String): String =
+    if (username.length <= 2) "•••" else username.take(2) + "•••"
+
+/** Keep scheme + host visible for support, hide port/path details. */
+private fun maskServer(serverUrl: String): String {
+    val trimmed = serverUrl.trim().trimEnd('/')
+    val scheme = when {
+        trimmed.startsWith("https://", ignoreCase = true) -> "https://"
+        trimmed.startsWith("http://", ignoreCase = true) -> "http://"
+        else -> ""
+    }
+    val host = trimmed.removePrefix(scheme)
+        .substringBefore('/').substringBefore(':')
+    return scheme + host
 }

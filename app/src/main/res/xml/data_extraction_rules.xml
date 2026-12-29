@@ -6,8 +6,10 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="file" path="datastore/beam_prefs.preferences_pb" />
+        <exclude domain="database" path="." />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="datastore/beam_prefs.preferences_pb" />
+        <exclude domain="database" path="." />
     </device-transfer>
 </data-extraction-rules>

@@ -192,8 +192,8 @@ class UserPreferencesRepository(private val context: Context) {
                 UserAgentPreset.entries.firstOrNull { it.name == name }
             } ?: UserAgentPreset.IPTV_SMARTERS,
             autoRefresh7Days = prefs[Keys.AUTO_REFRESH] ?: true,
-            githubRepo = prefs[Keys.GITHUB_REPO]?.takeIf { it.isNotBlank() }
-                ?: BeamPreferences.DEFAULT_GITHUB_REPO,
+            // Update source is pinned; any previously stored value is ignored.
+            githubRepo = BeamPreferences.DEFAULT_GITHUB_REPO,
             autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
             skippedUpdateTag = prefs[Keys.SKIPPED_UPDATE_TAG].orEmpty(),
             recentSearches = prefs[Keys.RECENT_SEARCHES]

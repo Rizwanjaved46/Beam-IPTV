@@ -514,7 +514,9 @@ class StreamPlayerController(
         UserAgentPreset.entries.firstOrNull { it.headerValue == ua }?.label ?: ua.take(18)
 
     private fun safeSnippet(text: String): String =
-        text.replace(Regex("\\s+"), " ").trim().take(120)
+        text.replace(Regex("https?://\\S+"), "server")
+            .replace(Regex("(?i)(password|username)=[^&\\s]+"), "$1=***")
+            .replace(Regex("\\s+"), " ").trim().take(120)
 
     private fun launchSmartTsProbe(req: PlaybackRequest, reasonKey: String) {
         if (!forcedMimeUrls.add(reasonKey)) {
@@ -640,7 +642,8 @@ class StreamPlayerController(
                 probes.any { it.second.looksLikeHls } ->
                     "Server sent HLS playlist instead of MPEG-TS (HTTP ${first?.httpCode ?: 200})."
                 first != null && first.httpCode >= 400 ->
-                    "HTTP ${first.httpCode}${if (first.serverHeader.isNotBlank()) " (${first.serverHeader})" else ""}: ${safeSnippet(first.previewText).ifBlank { "Server rejected MPEG-TS stream." }}"
+                    "Server rejected the stream (HTTP ${first.httpCode}). " +
+                        "Check your account, connection limit, or try another channel."
                 first != null && first.firstBytes.isEmpty() -> {
                     val meta = buildList {
                         add("HTTP ${first.httpCode}")
@@ -652,7 +655,8 @@ class StreamPlayerController(
                     "Empty response ($meta) across all TS URLs & UAs. Channel may be offline, geo/IP-blocked, or connection limit reached."
                 }
                 first != null && safeSnippet(first.previewText).isNotBlank() ->
-                    "Server returned ${first.contentType.ifBlank { "text" }}: ${safeSnippet(first.previewText)}"
+                    "Server returned an unexpected response instead of video. " +
+                        "Channel may be offline or blocked."
                 else ->
                     "No valid MPEG-TS data returned. Channel may be offline or check User-Agent in Settings."
             }

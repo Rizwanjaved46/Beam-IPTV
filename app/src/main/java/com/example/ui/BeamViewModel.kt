@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -355,7 +356,9 @@ class BeamViewModel(private val container: AppContainer) : ViewModel() {
 
         // Check 7-day auto-refresh on startup if account configured
         viewModelScope.launch {
-            val prefs = preferences.value
+            // Wait for DataStore's first real emission; preferences.value is
+            // still the empty default during init.
+            val prefs = repo.prefs.preferences.first()
             val sevenDaysMs = 7L * 24L * 60L * 60L * 1000L
             if (prefs.account.isConfigured && prefs.autoRefresh7Days &&
                 System.currentTimeMillis() - prefs.account.lastSyncedMs > sevenDaysMs
@@ -434,12 +437,22 @@ class BeamViewModel(private val container: AppContainer) : ViewModel() {
         val cleanProfile = profileName.trim()
         val cleanServer = serverUrl.trim().trimEnd('/')
         val cleanUser = username.trim()
-        val cleanPass = password.trim()
+        val typedPass = password.trim()
+        val existing = preferences.value.account
+        // Blank password in the edit modal means "keep the saved password",
+        // but only when server + username are unchanged.
+        val sameIdentity = existing.isConfigured &&
+            existing.serverUrl.trimEnd('/').equals(cleanServer, ignoreCase = true) &&
+            existing.username == cleanUser
+        val cleanPass = typedPass.ifBlank { if (sameIdentity) existing.password else "" }
         if (cleanServer.isBlank() || cleanUser.isBlank() || cleanPass.isBlank()) {
-            _accountFeedback.value = "Please enter server URL, username, and password."
+            _accountFeedback.value = if (typedPass.isBlank() && existing.isConfigured && !sameIdentity) {
+                "Enter your password to change the server or username."
+            } else {
+                "Please enter server URL, username, and password."
+            }
             return
         }
-        val existing = preferences.value.account
         val credentialsChanged = !existing.isConfigured ||
             !existing.serverUrl.trimEnd('/').equals(cleanServer, ignoreCase = true) ||
             existing.username != cleanUser ||
@@ -473,7 +486,7 @@ class BeamViewModel(private val container: AppContainer) : ViewModel() {
                 repo.syncFullDatabase(verified)
             }.onFailure { err ->
                 _accountSaving.value = false
-                _accountFeedback.value = err.message ?: "Unable to connect to IPTV server."
+                _accountFeedback.value = scrubError(err.message) ?: "Unable to connect to IPTV server."
             }
         }
     }
@@ -503,7 +516,11 @@ class BeamViewModel(private val container: AppContainer) : ViewModel() {
         val cleanProfile = profileName.trim()
         val cleanServer = serverUrl.trim().trimEnd('/')
         val cleanUser = username.trim()
-        val cleanPass = password.trim()
+        val existing = preferences.value.account
+        val sameIdentity = existing.isConfigured &&
+            existing.serverUrl.trimEnd('/').equals(cleanServer, ignoreCase = true) &&
+            existing.username == cleanUser
+        val cleanPass = password.trim().ifBlank { if (sameIdentity) existing.password else "" }
         if (cleanServer.isBlank() || cleanUser.isBlank() || cleanPass.isBlank()) {
             _accountFeedback.value = "Please enter server URL, username, and password."
             return
@@ -539,7 +556,7 @@ class BeamViewModel(private val container: AppContainer) : ViewModel() {
             }.onFailure { err ->
                 _accountSaving.value = false
                 _loginSyncActive.value = false
-                _accountFeedback.value = err.message ?: "Unable to connect to IPTV server."
+                _accountFeedback.value = scrubError(err.message) ?: "Unable to connect to IPTV server."
             }
         }
     }
@@ -571,6 +588,12 @@ class BeamViewModel(private val container: AppContainer) : ViewModel() {
         _loginSyncActive.value = false
         _loginSyncCompleted.value = false
     }
+
+    /** Remove URLs/credentials from server errors before showing them. */
+    private fun scrubError(raw: String?): String? = raw
+        ?.replace(Regex("https?://\\S+"), "server")
+        ?.replace(Regex("(?i)(password|username)=[^&\\s]+"), "$1=***")
+        ?.take(160)
 
     fun logoutAccount() {
         viewModelScope.launch {
@@ -942,30 +965,19 @@ class BeamViewModel(private val container: AppContainer) : ViewModel() {
     fun setAutoCheckUpdates(enabled: Boolean) = viewModelScope.launch { repo.prefs.setAutoCheckUpdates(enabled) }
 
     fun saveGithubRepoAndCheck(rawInput: String) {
-        val trimmed = rawInput.trim()
-        if (trimmed.isEmpty()) {
-            viewModelScope.launch {
-                repo.prefs.setGithubRepo("")
-                _updateCheckState.value = com.example.data.network.UpdateCheckResult.NotConfigured
-            }
-            return
-        }
-        val slug = com.example.data.network.GitHubUpdateChecker.normalizeRepoSlug(trimmed)
-        if (slug == null) {
-            _updateCheckState.value = com.example.data.network.UpdateCheckResult.Error(
-                "Invalid format. Use owner/repo or https://github.com/owner/repo"
-            )
-            return
-        }
+        // Update source is pinned to the official repo; the setting is
+        // read-only in the UI and any stored value is ignored.
         viewModelScope.launch {
-            repo.prefs.setGithubRepo(slug)
-            checkForUpdates(manual = true, repoOverride = slug)
+            repo.prefs.setGithubRepo(
+                com.example.data.local.BeamPreferences.DEFAULT_GITHUB_REPO
+            )
+            checkForUpdates(manual = true)
         }
     }
 
     fun checkForUpdates(manual: Boolean = true, repoOverride: String? = null) {
         val prefs = preferences.value
-        val repoSlug = repoOverride ?: prefs.githubRepo
+        val repoSlug = com.example.data.local.BeamPreferences.DEFAULT_GITHUB_REPO
         if (repoSlug.isBlank()) {
             if (manual) {
                 _updateCheckState.value = com.example.data.network.UpdateCheckResult.NotConfigured

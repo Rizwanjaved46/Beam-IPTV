@@ -594,7 +594,15 @@ class XtreamApi(private val http: IptvHttp) {
 
         private fun parseArraySafely(raw: String): JSONArray {
             val trimmed = raw.trim()
-            return if (trimmed.startsWith("[")) JSONArray(trimmed) else JSONArray()
+            // A non-array body (HTML error page, auth JSON, empty reply) is a
+            // failure, not an empty catalog. Throwing here stops sync from
+            // clearing existing data on a bad server response.
+            if (!trimmed.startsWith("[")) {
+                throw IllegalStateException(
+                    "Unexpected server response. Keeping existing data."
+                )
+            }
+            return JSONArray(trimmed)
         }
 
         private fun decodeMaybeBase64(value: String): String {

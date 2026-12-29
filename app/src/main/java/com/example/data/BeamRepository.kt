@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 
 data class SyncProgress(
@@ -35,6 +36,7 @@ class BeamRepository(
     val http: IptvHttp,
     val api: XtreamApi
 ) {
+    private val syncMutex = Mutex()
     private val _syncProgress = MutableStateFlow(SyncProgress())
     val syncProgress: StateFlow<SyncProgress> = _syncProgress.asStateFlow()
 
@@ -92,7 +94,21 @@ class BeamRepository(
     suspend fun verifyAndSaveAccount(input: AccountProfile): Result<AccountProfile> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val verified = api.authenticate(input)
+                val trimmed = input.serverUrl.trim().trimEnd('/')
+                val hasScheme = trimmed.startsWith("http://", ignoreCase = true) ||
+                    trimmed.startsWith("https://", ignoreCase = true)
+                // Scheme-less input: try HTTPS first so credentials are not
+                // sent in cleartext when the provider supports TLS. The UI
+                // warns that HTTP may be used as a fallback.
+                val verified = if (hasScheme) {
+                    api.authenticate(input)
+                } else {
+                    runCatching {
+                        api.authenticate(input.copy(serverUrl = "https://$trimmed"))
+                    }.getOrElse {
+                        api.authenticate(input.copy(serverUrl = "http://$trimmed"))
+                    }
+                }
                 prefs.saveAccount(verified)
                 verified
             }
@@ -113,46 +129,118 @@ class BeamRepository(
      * Isolated stages prevent a single failing endpoint from wiping already-synced data.
      */
     suspend fun syncFullDatabase(account: AccountProfile) = withContext(Dispatchers.IO) {
+        // Only one sync at a time; extra triggers are ignored.
+        if (!syncMutex.tryLock()) return@withContext
+        try {
+            syncFullDatabaseLocked(account)
+        } finally {
+            syncMutex.unlock()
+        }
+    }
+
+    private suspend fun syncFullDatabaseLocked(account: AccountProfile) =
+        withContext(Dispatchers.IO) {
         if (!account.isConfigured) {
             _syncProgress.value = SyncProgress(error = "Connect an Xtream Codes account first.")
             return@withContext
         }
         try {
             _syncProgress.value = SyncProgress(true, "Verifying account status...", 0.08f)
-            val verified = runCatching { api.authenticate(account) }.getOrDefault(account)
+            // Strict auth: a failed login aborts sync instead of wiping data.
+            val verified = api.authenticate(account)
             prefs.saveAccount(verified)
 
             _syncProgress.value = SyncProgress(true, "Syncing Live TV categories & channels...", 0.22f)
-            val liveCats = runCatching { api.fetchCategories(verified, MediaType.LIVE) }.getOrDefault(emptyList())
-            val liveChannels = api.fetchLiveChannels(verified)
-            val liveCounts = liveChannels.groupingBy { it.categoryId }.eachCount()
-            val liveCatsWithCounts = liveCats.map { it.copy(itemCount = liveCounts[it.categoryId] ?: 0) }
-            dao.clearCategories(MediaType.LIVE.name)
-            dao.insertCategories(liveCatsWithCounts)
-            dao.clearLiveChannels()
-            liveChannels.chunked(500).forEach { dao.insertLiveChannels(it) }
+            // Isolated stage like Movies/Series: a Live failure (or a
+            // VOD-only account) must not block the other catalogs.
+            val liveResult = runCatching {
+                val liveCats = api.fetchCategories(verified, MediaType.LIVE)
+                val liveChannels = api.fetchLiveChannels(verified)
+                check(liveChannels.isNotEmpty()) {
+                    "Server returned no live channels. Keeping existing data."
+                }
+                check(liveCats.isNotEmpty()) {
+                    "Server returned no live categories. Keeping existing data."
+                }
+                val liveCounts = liveChannels.groupingBy { it.categoryId }.eachCount()
+                val liveCatsWithCounts = liveCats.map { it.copy(itemCount = liveCounts[it.categoryId] ?: 0) }
+                dao.replaceLiveCatalog(MediaType.LIVE.name, liveCatsWithCounts, liveChannels)
+                liveChannels.size
+            }
 
             _syncProgress.value = SyncProgress(true, "Syncing Movies (VOD)...", 0.52f)
             val vodResult = runCatching {
                 val vodCats = api.fetchCategories(verified, MediaType.VOD)
-                val vodItems = api.fetchVodStreams(verified)
+                val fetchedVod = api.fetchVodStreams(verified)
+                check(fetchedVod.isNotEmpty()) {
+                    "Server returned no movies. Keeping existing data."
+                }
+                check(vodCats.isNotEmpty()) {
+                    "Server returned no movie categories. Keeping existing data."
+                }
+                // Preserve enriched details fetched earlier for surviving ids.
+                val enrichedVod = dao.getEnrichedVodItems().associateBy { it.streamId }
+                val vodItems = fetchedVod.map { item ->
+                    enrichedVod[item.streamId]?.let { old ->
+                        item.copy(
+                            plot = item.plot.ifBlank { old.plot },
+                            cast = item.cast.ifBlank { old.cast },
+                            director = item.director.ifBlank { old.director },
+                            releaseDate = item.releaseDate.ifBlank { old.releaseDate },
+                            duration = item.duration.ifBlank { old.duration },
+                            backdropUrl = item.backdropUrl.ifBlank { old.backdropUrl },
+                            metadataJson = old.metadataJson,
+                            detailLoaded = old.detailLoaded
+                        )
+                    } ?: item
+                }
+                val fetchedVodIds = vodItems.mapTo(HashSet()) { it.streamId }
+                val staleVodIds = dao.getAllVodIds().filter { it !in fetchedVodIds }
                 val vodCounts = vodItems.groupingBy { it.categoryId }.eachCount()
-                dao.clearCategories(MediaType.VOD.name)
-                dao.insertCategories(vodCats.map { it.copy(itemCount = vodCounts[it.categoryId] ?: 0) })
-                dao.clearVod()
-                vodItems.chunked(500).forEach { dao.insertVodItems(it) }
+                dao.mergeVodCatalog(
+                    MediaType.VOD.name,
+                    vodCats.map { it.copy(itemCount = vodCounts[it.categoryId] ?: 0) },
+                    vodItems,
+                    staleVodIds
+                )
                 vodItems.size
             }
 
             _syncProgress.value = SyncProgress(true, "Syncing Series...", 0.78f)
             val seriesResult = runCatching {
                 val seriesCats = api.fetchCategories(verified, MediaType.SERIES)
-                val seriesItems = api.fetchSeries(verified)
+                val fetchedSeries = api.fetchSeries(verified)
+                check(fetchedSeries.isNotEmpty()) {
+                    "Server returned no series. Keeping existing data."
+                }
+                check(seriesCats.isNotEmpty()) {
+                    "Server returned no series categories. Keeping existing data."
+                }
+                // Preserve enriched details fetched earlier for surviving ids.
+                val enrichedSeries = dao.getEnrichedSeriesItems().associateBy { it.seriesId }
+                val seriesItems = fetchedSeries.map { item ->
+                    enrichedSeries[item.seriesId]?.let { old ->
+                        item.copy(
+                            plot = item.plot.ifBlank { old.plot },
+                            cast = item.cast.ifBlank { old.cast },
+                            director = item.director.ifBlank { old.director },
+                            releaseDate = item.releaseDate.ifBlank { old.releaseDate },
+                            genre = item.genre.ifBlank { old.genre },
+                            backdropUrl = item.backdropUrl.ifBlank { old.backdropUrl },
+                            metadataJson = old.metadataJson,
+                            detailLoaded = old.detailLoaded
+                        )
+                    } ?: item
+                }
+                val fetchedSeriesIds = seriesItems.mapTo(HashSet()) { it.seriesId }
+                val staleSeriesIds = dao.getAllSeriesIds().filter { it !in fetchedSeriesIds }
                 val seriesCounts = seriesItems.groupingBy { it.categoryId }.eachCount()
-                dao.clearCategories(MediaType.SERIES.name)
-                dao.insertCategories(seriesCats.map { it.copy(itemCount = seriesCounts[it.categoryId] ?: 0) })
-                dao.clearSeries()
-                seriesItems.chunked(500).forEach { dao.insertSeriesItems(it) }
+                dao.mergeSeriesCatalog(
+                    MediaType.SERIES.name,
+                    seriesCats.map { it.copy(itemCount = seriesCounts[it.categoryId] ?: 0) },
+                    seriesItems,
+                    staleSeriesIds
+                )
                 seriesItems.size
             }
 
@@ -163,9 +251,12 @@ class BeamRepository(
             val now = System.currentTimeMillis()
             prefs.updateLastSynced(now)
             val summary = buildString {
-                append("Synced ${liveChannels.size} Live")
+                liveResult.onSuccess { append("Synced $it Live") }
+                    .onFailure { append("Live failed (kept existing)") }
                 vodResult.onSuccess { append(" · $it Movies") }
+                    .onFailure { append(" · Movies failed (kept existing)") }
                 seriesResult.onSuccess { append(" · $it Series") }
+                    .onFailure { append(" · Series failed (kept existing)") }
             }
             _syncProgress.value = SyncProgress(
                 isRunning = false,
@@ -176,9 +267,18 @@ class BeamRepository(
         } catch (e: Exception) {
             _syncProgress.value = SyncProgress(
                 isRunning = false,
-                error = e.message ?: "Unable to sync catalog. Check server URL & network."
+                error = friendlyError(e)
             )
         }
+    }
+
+    /** Scrub credentials/URLs out of errors before they reach the UI. */
+    private fun friendlyError(e: Exception): String {
+        val raw = e.message ?: return "Unable to sync catalog. Check server URL & network."
+        return raw
+            .replace(Regex("https?://\\S+"), "server")
+            .replace(Regex("(?i)(password|username)=[^&\\s]+"), "$1=***")
+            .take(160)
     }
 
     suspend fun refreshShortEpgForChannel(account: AccountProfile, channel: LiveChannelEntity) =
@@ -281,5 +381,8 @@ class BeamRepository(
         dao.nukeEpisodes()
         dao.nukeEpg()
         dao.nukeCategories()
+        // Logout must not leak the previous account's favorites/history.
+        dao.nukeFavorites()
+        dao.nukeWatchProgress()
     }
 }
