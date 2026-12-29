@@ -2,9 +2,15 @@ package com.example.ui.screens
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.media.AudioManager
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -35,10 +41,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.VolumeDown
@@ -49,25 +58,31 @@ import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.BrightnessHigh
 import androidx.compose.material.icons.filled.BrightnessLow
 import androidx.compose.material.icons.filled.BrightnessMedium
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ClosedCaption
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.HighQuality
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -80,6 +95,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -101,6 +117,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -120,6 +139,8 @@ import com.example.ui.components.QualityBadge
 import com.example.ui.components.tvClickable
 import com.example.ui.theme.LocalBeamGlass
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.net.URLEncoder
 
 private enum class PlayerMenuType {
     NONE,
@@ -143,10 +164,10 @@ fun FullscreenPlayerScreen(
     onSelectChannel: (LiveChannelEntity) -> Unit,
     onEnterPip: () -> Unit
 ) {
-    BackHandler(onBack = onExit)
     val glass = LocalBeamGlass.current
     val context = LocalContext.current
     val activity = context as? Activity
+    val scope = rememberCoroutineScope()
     val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val maxVolume = remember { audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
 
@@ -154,6 +175,51 @@ fun FullscreenPlayerScreen(
     var activeMenu by remember { mutableStateOf(PlayerMenuType.NONE) }
     var isSeeking by remember { mutableStateOf(false) }
     var interactionTick by remember { mutableIntStateOf(0) }
+    var showSubtitleUrlDialog by remember { mutableStateOf(false) }
+    var subtitleBusy by remember { mutableStateOf(false) }
+    var subtitleToast by remember { mutableStateOf<String?>(null) }
+    var subtitleToastTick by remember { mutableIntStateOf(0) }
+
+    BackHandler {
+        when {
+            showSubtitleUrlDialog -> showSubtitleUrlDialog = false
+            activeMenu != PlayerMenuType.NONE -> {
+                activeMenu = PlayerMenuType.NONE
+                interactionTick++
+            }
+            else -> onExit()
+        }
+    }
+
+    LaunchedEffect(subtitleToastTick) {
+        if (subtitleToast != null) {
+            delay(3000L)
+            subtitleToast = null
+        }
+    }
+
+    val subtitlePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            subtitleBusy = true
+            activeMenu = PlayerMenuType.NONE
+            interactionTick++
+            scope.launch {
+                val displayName = resolveDocumentDisplayName(context, uri)
+                val result = playerController.importSubtitleFromUri(uri, displayName)
+                subtitleBusy = false
+                result.onSuccess { sub ->
+                    playerController.attachExternalSubtitle(sub)
+                    subtitleToast = "Loaded: ${sub.label}"
+                    subtitleToastTick++
+                }.onFailure { err ->
+                    subtitleToast = err.message ?: "Could not load subtitle file."
+                    subtitleToastTick++
+                }
+            }
+        }
+    }
 
     // Brightness state (restores original window brightness on exit)
     val initialBrightness = remember {
@@ -257,7 +323,7 @@ fun FullscreenPlayerScreen(
     val req = playerState.currentRequest
     val isLive = req?.mediaType == MediaType.LIVE && !req.isCatchUp
 
-    // 4-second Netflix-style auto-hide timer (pauses when paused, seeking, menu open, dragging, or error)
+    // 4-second Netflix-style auto-hide timer (pauses when paused, seeking, menu/dialog open, dragging, or error)
     LaunchedEffect(
         controlsVisible,
         interactionTick,
@@ -266,10 +332,13 @@ fun FullscreenPlayerScreen(
         draggingBrightness,
         draggingVolume,
         activeMenu,
+        showSubtitleUrlDialog,
+        subtitleBusy,
         playerState.errorMessage
     ) {
         if (controlsVisible && playerState.isPlaying && !isSeeking && !draggingBrightness && !draggingVolume &&
-            activeMenu == PlayerMenuType.NONE && playerState.errorMessage == null
+            activeMenu == PlayerMenuType.NONE && !showSubtitleUrlDialog && !subtitleBusy &&
+            playerState.errorMessage == null
         ) {
             delay(4000L)
             controlsVisible = false
@@ -277,8 +346,30 @@ fun FullscreenPlayerScreen(
     }
 
     val rootFocusRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        runCatching { rootFocusRequester.requestFocus() }
+    val playPauseFocusRequester = remember { FocusRequester() }
+    val popoverFocusRequester = remember { FocusRequester() }
+    val retryFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(controlsVisible, activeMenu, showSubtitleUrlDialog, playerState.errorMessage, isInPipMode) {
+        if (isInPipMode || showSubtitleUrlDialog) return@LaunchedEffect
+        when {
+            playerState.errorMessage != null -> {
+                delay(60L)
+                runCatching { retryFocusRequester.requestFocus() }
+            }
+            controlsVisible && activeMenu != PlayerMenuType.NONE -> {
+                delay(70L)
+                runCatching { popoverFocusRequester.requestFocus() }
+            }
+            controlsVisible -> {
+                delay(60L)
+                runCatching { playPauseFocusRequester.requestFocus() }
+            }
+            else -> {
+                delay(40L)
+                runCatching { rootFocusRequester.requestFocus() }
+            }
+        }
     }
 
     Box(
@@ -288,17 +379,28 @@ fun FullscreenPlayerScreen(
             .focusRequester(rootFocusRequester)
             .focusable()
             .onPreviewKeyEvent { event ->
+                if (showSubtitleUrlDialog) return@onPreviewKeyEvent false
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (event.key) {
                     Key.Back, Key.Escape -> {
                         if (activeMenu != PlayerMenuType.NONE) {
                             activeMenu = PlayerMenuType.NONE
+                            interactionTick++
                             true
                         } else {
                             false
                         }
                     }
-                    Key.MediaPlayPause -> {
+                    Key.Menu, Key.Info -> {
+                        if (activeMenu != PlayerMenuType.NONE) {
+                            activeMenu = PlayerMenuType.NONE
+                        } else {
+                            controlsVisible = !controlsVisible
+                        }
+                        interactionTick++
+                        true
+                    }
+                    Key.MediaPlayPause, Key.Spacebar -> {
                         playerController.togglePlayPause()
                         controlsVisible = true
                         interactionTick++
@@ -315,6 +417,18 @@ fun FullscreenPlayerScreen(
                         controlsVisible = true
                         interactionTick++
                         true
+                    }
+                    Key.MediaRewind -> {
+                        if (!isLive) {
+                            triggerDoubleTapSeek(-1, Offset.Unspecified)
+                            true
+                        } else false
+                    }
+                    Key.MediaFastForward -> {
+                        if (!isLive) {
+                            triggerDoubleTapSeek(1, Offset.Unspecified)
+                            true
+                        } else false
                     }
                     Key.ChannelUp -> {
                         if (isLive) {
@@ -333,44 +447,41 @@ fun FullscreenPlayerScreen(
                         } else false
                     }
                     Key.DirectionUp -> {
+                        interactionTick++
                         if (activeMenu == PlayerMenuType.NONE && !controlsVisible) {
                             if (isLive) onStepChannel(-1)
                             controlsVisible = true
-                            interactionTick++
                             true
                         } else false
                     }
                     Key.DirectionDown -> {
+                        interactionTick++
                         if (activeMenu == PlayerMenuType.NONE && !controlsVisible) {
                             if (isLive) onStepChannel(1)
                             controlsVisible = true
-                            interactionTick++
                             true
                         } else false
                     }
                     Key.DirectionLeft -> {
+                        interactionTick++
                         if (activeMenu == PlayerMenuType.NONE && !controlsVisible && !isLive) {
-                            playerController.seekBy(-10_000L)
-                            controlsVisible = true
-                            interactionTick++
+                            triggerDoubleTapSeek(-1, Offset.Unspecified)
                             true
                         } else false
                     }
                     Key.DirectionRight -> {
+                        interactionTick++
                         if (activeMenu == PlayerMenuType.NONE && !controlsVisible && !isLive) {
-                            playerController.seekBy(10_000L)
-                            controlsVisible = true
-                            interactionTick++
+                            triggerDoubleTapSeek(1, Offset.Unspecified)
                             true
                         } else false
                     }
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                        interactionTick++
                         if (!controlsVisible) {
                             controlsVisible = true
-                            interactionTick++
                             true
                         } else {
-                            interactionTick++
                             false
                         }
                     }
@@ -378,11 +489,14 @@ fun FullscreenPlayerScreen(
                 }
             }
     ) {
-        // Video Surface
+        // Video Surface (must never steal D-pad focus on Android TV)
         AndroidView(
             factory = { ctx ->
                 PlayerView(ctx).apply {
                     useController = false
+                    isFocusable = false
+                    isFocusableInTouchMode = false
+                    descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                     player = playerController.exoPlayer
                     resizeMode = playerState.aspectMode.resizeMode
                 }
@@ -407,37 +521,6 @@ fun FullscreenPlayerScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color.White
                     )
-                }
-            }
-        }
-
-        // Error card
-        if (playerState.errorMessage != null && !isInPipMode) {
-            Column(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Color.Black.copy(alpha = 0.85f))
-                    .border(1.dp, glass.liveRed, RoundedCornerShape(18.dp))
-                    .clickable(enabled = false) {}
-                    .padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text("Playback Error", style = MaterialTheme.typography.titleMedium, color = glass.liveRed)
-                Text(playerState.errorMessage, style = MaterialTheme.typography.bodyMedium, color = Color.White)
-                Row(
-                    modifier = Modifier
-                        .testTag("player_retry_button")
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(glass.seekBarRed)
-                        .tvClickable(shape = RoundedCornerShape(20.dp), focusedScale = 1.05f) { playerController.retry() }
-                        .padding(horizontal = 20.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(Icons.Filled.Refresh, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                    Text("Retry Stream", style = MaterialTheme.typography.labelLarge, color = Color.White)
                 }
             }
         }
@@ -606,7 +689,14 @@ fun FullscreenPlayerScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        IconButton(onClick = onExit, modifier = Modifier.testTag("player_back_button")) {
+                        Box(
+                            modifier = Modifier
+                                .testTag("player_back_button")
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .tvClickable(shape = CircleShape, focusedScale = 1.1f, onClick = onExit),
+                            contentAlignment = Alignment.Center
+                        ) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White)
                         }
                         Column(modifier = Modifier.weight(1f)) {
@@ -656,61 +746,72 @@ fun FullscreenPlayerScreen(
                     }
                 }
 
-                // Center Transport Buttons (Prev/-10s, 72.dp Play/Pause, Next/+10s)
-                Row(
-                    modifier = Modifier.align(Alignment.Center),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(28.dp)
-                ) {
-                    IconButton(
-                        onClick = {
-                            if (isLive) onStepChannel(-1) else playerController.seekBy(-10_000L)
-                            interactionTick++
-                        },
-                        modifier = Modifier.size(52.dp).testTag("player_prev_button")
+                // Center Transport Buttons (hidden while Error card is shown so controls never overlap)
+                if (playerState.errorMessage == null) {
+                    Row(
+                        modifier = Modifier.align(Alignment.Center),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(28.dp)
                     ) {
-                        Icon(
-                            imageVector = if (isLive) Icons.Filled.SkipPrevious else Icons.Filled.Replay10,
-                            contentDescription = if (isLive) "Previous channel" else "Rewind 10 seconds",
-                            tint = Color.White,
-                            modifier = Modifier.size(34.dp)
-                        )
-                    }
+                        Box(
+                            modifier = Modifier
+                                .testTag("player_prev_button")
+                                .size(52.dp)
+                                .clip(CircleShape)
+                                .tvClickable(shape = CircleShape, focusedScale = 1.1f) {
+                                    if (isLive) onStepChannel(-1) else playerController.seekBy(-10_000L)
+                                    interactionTick++
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isLive) Icons.Filled.SkipPrevious else Icons.Filled.Replay10,
+                                contentDescription = if (isLive) "Previous channel" else "Rewind 10 seconds",
+                                tint = Color.White,
+                                modifier = Modifier.size(34.dp)
+                            )
+                        }
 
-                    Box(
-                        modifier = Modifier
-                            .testTag("player_play_pause_button")
-                            .size(72.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.55f))
-                            .border(2.dp, Color.White.copy(alpha = 0.85f), CircleShape)
-                            .tvClickable(shape = CircleShape, focusedScale = 1.08f) {
-                                playerController.togglePlayPause()
-                                interactionTick++
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (playerState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                            contentDescription = if (playerState.isPlaying) "Pause" else "Play",
-                            tint = Color.White,
-                            modifier = Modifier.size(40.dp)
-                        )
-                    }
+                        Box(
+                            modifier = Modifier
+                                .testTag("player_play_pause_button")
+                                .focusRequester(playPauseFocusRequester)
+                                .size(72.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.55f))
+                                .border(2.dp, Color.White.copy(alpha = 0.85f), CircleShape)
+                                .tvClickable(shape = CircleShape, focusedScale = 1.08f) {
+                                    playerController.togglePlayPause()
+                                    interactionTick++
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (playerState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = if (playerState.isPlaying) "Pause" else "Play",
+                                tint = Color.White,
+                                modifier = Modifier.size(40.dp)
+                            )
+                        }
 
-                    IconButton(
-                        onClick = {
-                            if (isLive) onStepChannel(1) else playerController.seekBy(10_000L)
-                            interactionTick++
-                        },
-                        modifier = Modifier.size(52.dp).testTag("player_next_button")
-                    ) {
-                        Icon(
-                            imageVector = if (isLive) Icons.Filled.SkipNext else Icons.Filled.Forward10,
-                            contentDescription = if (isLive) "Next channel" else "Forward 10 seconds",
-                            tint = Color.White,
-                            modifier = Modifier.size(34.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .testTag("player_next_button")
+                                .size(52.dp)
+                                .clip(CircleShape)
+                                .tvClickable(shape = CircleShape, focusedScale = 1.1f) {
+                                    if (isLive) onStepChannel(1) else playerController.seekBy(10_000L)
+                                    interactionTick++
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isLive) Icons.Filled.SkipNext else Icons.Filled.Forward10,
+                                contentDescription = if (isLive) "Next channel" else "Forward 10 seconds",
+                                tint = Color.White,
+                                modifier = Modifier.size(34.dp)
+                            )
+                        }
                     }
                 }
 
@@ -732,25 +833,68 @@ fun FullscreenPlayerScreen(
                             menuType = activeMenu,
                             playerState = playerState,
                             channels = channels,
+                            firstItemFocusRequester = popoverFocusRequester,
                             onSelectTrack = { track ->
                                 playerController.selectTrack(track)
                                 activeMenu = PlayerMenuType.NONE
+                                interactionTick++
                             },
                             onAutoTrack = { trackType ->
                                 playerController.clearTrackOverride(trackType)
                                 activeMenu = PlayerMenuType.NONE
+                                interactionTick++
                             },
                             onDisableSubtitles = {
                                 playerController.disableTrackType(C.TRACK_TYPE_TEXT)
                                 activeMenu = PlayerMenuType.NONE
+                                interactionTick++
+                            },
+                            onLoadSubtitleFile = {
+                                subtitlePickerLauncher.launch(
+                                    arrayOf(
+                                        "*/*",
+                                        "application/x-subrip",
+                                        "text/vtt",
+                                        "text/x-ssa",
+                                        "text/plain",
+                                        "application/zip"
+                                    )
+                                )
+                            },
+                            onOpenSubtitleUrlDialog = {
+                                activeMenu = PlayerMenuType.NONE
+                                showSubtitleUrlDialog = true
+                                interactionTick++
+                            },
+                            onSearchOnlineSubtitles = {
+                                val searchUrl = buildOpenSubtitlesUrl(req?.title.orEmpty())
+                                val launched = runCatching {
+                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(searchUrl))
+                                    context.startActivity(intent)
+                                }.isSuccess
+                                if (!launched) {
+                                    subtitleToast = "No web browser found to open OpenSubtitles."
+                                    subtitleToastTick++
+                                }
+                                activeMenu = PlayerMenuType.NONE
+                                interactionTick++
+                            },
+                            onRemoveExternalSubtitle = {
+                                playerController.removeExternalSubtitle()
+                                subtitleToast = "Custom subtitle removed."
+                                subtitleToastTick++
+                                activeMenu = PlayerMenuType.NONE
+                                interactionTick++
                             },
                             onSelectAspect = { mode ->
                                 playerController.setAspectMode(mode)
                                 activeMenu = PlayerMenuType.NONE
+                                interactionTick++
                             },
                             onSelectChannel = { ch ->
                                 onSelectChannel(ch)
                                 activeMenu = PlayerMenuType.NONE
+                                interactionTick++
                             }
                         )
                     }
@@ -781,7 +925,25 @@ fun FullscreenPlayerScreen(
                                     activeTrackColor = glass.seekBarRed,
                                     inactiveTrackColor = Color.White.copy(alpha = 0.28f)
                                 ),
-                                modifier = Modifier.weight(1f).testTag("player_seek_bar")
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("player_seek_bar")
+                                    .onPreviewKeyEvent { keyEvent ->
+                                        if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                        when (keyEvent.key) {
+                                            Key.DirectionLeft -> {
+                                                playerController.seekBy(-10_000L)
+                                                interactionTick++
+                                                true
+                                            }
+                                            Key.DirectionRight -> {
+                                                playerController.seekBy(10_000L)
+                                                interactionTick++
+                                                true
+                                            }
+                                            else -> false
+                                        }
+                                    }
                             )
                             Text(
                                 text = formatDuration(playerState.durationMs),
@@ -862,6 +1024,51 @@ fun FullscreenPlayerScreen(
             }
         }
 
+        // Error card (rendered above gesture zones and controls overlay so it is crisp and clickable)
+        if (playerState.errorMessage != null && !isInPipMode) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 24.dp)
+                    .widthIn(max = 520.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color.Black.copy(alpha = 0.90f))
+                    .border(1.dp, glass.liveRed, RoundedCornerShape(18.dp))
+                    .clickable(enabled = false) {}
+                    .padding(horizontal = 24.dp, vertical = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Playback Error",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = glass.liveRed,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = playerState.errorMessage,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White,
+                    textAlign = TextAlign.Center
+                )
+                Row(
+                    modifier = Modifier
+                        .testTag("player_retry_button")
+                        .focusRequester(retryFocusRequester)
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(glass.seekBarRed)
+                        .tvClickable(shape = RoundedCornerShape(20.dp), focusedScale = 1.05f) { playerController.retry() }
+                        .padding(horizontal = 22.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(Icons.Filled.Refresh, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Text("Retry Stream", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                }
+            }
+        }
+
         // Netflix-style borderless Brightness bar (left edge — shows while controls visible or swiping)
         AnimatedVisibility(
             visible = !isInPipMode && (controlsVisible || brightnessHudVisible),
@@ -924,6 +1131,62 @@ fun FullscreenPlayerScreen(
                 onValueChange = { v ->
                     interactionTick++
                     applyVolume(v)
+                }
+            )
+        }
+
+        // Subtitle status toast pill (loaded / error / removed)
+        AnimatedVisibility(
+            visible = !isInPipMode && (subtitleToast != null || subtitleBusy),
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(240)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 68.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color(0xD90A1038))
+                    .border(1.dp, glass.borderStrong, RoundedCornerShape(20.dp))
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (subtitleBusy) {
+                    CircularProgressIndicator(
+                        color = glass.linkCyan,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text("Loading subtitle...", style = MaterialTheme.typography.labelMedium, color = Color.White)
+                } else {
+                    Icon(Icons.Filled.ClosedCaption, null, tint = glass.linkCyan, modifier = Modifier.size(16.dp))
+                    Text(
+                        text = subtitleToast.orEmpty(),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        // Custom Subtitle URL Loader Dialog
+        if (showSubtitleUrlDialog && !isInPipMode) {
+            SubtitleUrlDialog(
+                playerController = playerController,
+                onLoaded = { sub ->
+                    showSubtitleUrlDialog = false
+                    playerController.attachExternalSubtitle(sub)
+                    subtitleToast = "Loaded: ${sub.label}"
+                    subtitleToastTick++
+                    interactionTick++
+                },
+                onDismiss = {
+                    showSubtitleUrlDialog = false
+                    interactionTick++
                 }
             )
         }
@@ -1051,17 +1314,23 @@ private fun PlayerPopoverMenu(
     menuType: PlayerMenuType,
     playerState: PlayerUiState,
     channels: List<LiveChannelEntity>,
+    firstItemFocusRequester: FocusRequester,
     onSelectTrack: (TrackOption) -> Unit,
     onAutoTrack: (Int) -> Unit,
     onDisableSubtitles: () -> Unit,
+    onLoadSubtitleFile: () -> Unit,
+    onOpenSubtitleUrlDialog: () -> Unit,
+    onSearchOnlineSubtitles: () -> Unit,
+    onRemoveExternalSubtitle: () -> Unit,
     onSelectAspect: (PlayerAspectMode) -> Unit,
     onSelectChannel: (LiveChannelEntity) -> Unit
 ) {
     val glass = LocalBeamGlass.current
+    val menuHeight = if (menuType == PlayerMenuType.SUBTITLES) 224.dp else 178.dp
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(168.dp)
+            .height(menuHeight)
             .clip(RoundedCornerShape(16.dp))
             .background(Color(0xE60A1038))
             .border(1.dp, glass.borderStrong, RoundedCornerShape(16.dp))
@@ -1085,36 +1354,108 @@ private fun PlayerPopoverMenu(
         ) {
             when (menuType) {
                 PlayerMenuType.CHANNELS -> {
-                    items(channels.take(80), key = { it.streamId }) { ch ->
+                    val list = channels.take(80)
+                    items(list.size, key = { list[it].streamId }) { idx ->
+                        val ch = list[idx]
                         val active = ch.streamId.toString() == playerState.currentRequest?.contentId
                         PopoverRow(
                             text = "${ch.num} · ${ch.name}",
                             selected = active,
+                            modifier = if (idx == 0) Modifier.focusRequester(firstItemFocusRequester) else Modifier,
                             onClick = { onSelectChannel(ch) }
                         )
                     }
                 }
                 PlayerMenuType.SUBTITLES -> {
-                    item { PopoverRow("Off", playerState.subtitleTracks.none { it.selected }, onDisableSubtitles) }
+                    val extSub = playerState.externalSubtitle
+                    item(key = "sub_load_file") {
+                        PopoverRow(
+                            text = "Load Subtitle from Device (.srt / .vtt / .ass)",
+                            selected = false,
+                            leadingIcon = Icons.Filled.FolderOpen,
+                            badgeText = "Browse",
+                            modifier = Modifier
+                                .testTag("subtitle_load_file_button")
+                                .focusRequester(firstItemFocusRequester),
+                            onClick = onLoadSubtitleFile
+                        )
+                    }
+                    item(key = "sub_load_url") {
+                        PopoverRow(
+                            text = "Load Subtitle from Direct URL (.srt / .vtt / .zip)",
+                            selected = false,
+                            leadingIcon = Icons.Filled.Link,
+                            badgeText = "URL",
+                            modifier = Modifier.testTag("subtitle_load_url_button"),
+                            onClick = onOpenSubtitleUrlDialog
+                        )
+                    }
+                    item(key = "sub_search_online") {
+                        PopoverRow(
+                            text = "Search Online Subtitles (OpenSubtitles)",
+                            selected = false,
+                            leadingIcon = Icons.Filled.Public,
+                            badgeText = "Web",
+                            modifier = Modifier.testTag("subtitle_search_online_button"),
+                            onClick = onSearchOnlineSubtitles
+                        )
+                    }
+                    if (extSub != null) {
+                        item(key = "sub_remove_ext") {
+                            PopoverRow(
+                                text = "Custom: ${extSub.label}",
+                                selected = true,
+                                leadingIcon = Icons.Filled.Delete,
+                                badgeText = "Remove",
+                                modifier = Modifier.testTag("subtitle_remove_custom_button"),
+                                onClick = onRemoveExternalSubtitle
+                            )
+                        }
+                    }
+                    item(key = "sub_off") {
+                        PopoverRow(
+                            text = "Off",
+                            selected = extSub == null && playerState.subtitleTracks.none { it.selected },
+                            onClick = onDisableSubtitles
+                        )
+                    }
                     items(playerState.subtitleTracks, key = { it.id }) { t ->
                         PopoverRow(t.label, t.selected) { onSelectTrack(t) }
                     }
                 }
                 PlayerMenuType.AUDIO -> {
-                    item { PopoverRow("Auto (Default)", playerState.audioTracks.none { it.selected }) { onAutoTrack(C.TRACK_TYPE_AUDIO) } }
+                    item(key = "audio_auto") {
+                        PopoverRow(
+                            text = "Auto (Default)",
+                            selected = playerState.audioTracks.none { it.selected },
+                            modifier = Modifier.focusRequester(firstItemFocusRequester)
+                        ) { onAutoTrack(C.TRACK_TYPE_AUDIO) }
+                    }
                     items(playerState.audioTracks, key = { it.id }) { t ->
                         PopoverRow(t.label, t.selected) { onSelectTrack(t) }
                     }
                 }
                 PlayerMenuType.QUALITY -> {
-                    item { PopoverRow("Auto Adaptive", playerState.videoTracks.none { it.selected }) { onAutoTrack(C.TRACK_TYPE_VIDEO) } }
+                    item(key = "quality_auto") {
+                        PopoverRow(
+                            text = "Auto Adaptive",
+                            selected = playerState.videoTracks.none { it.selected },
+                            modifier = Modifier.focusRequester(firstItemFocusRequester)
+                        ) { onAutoTrack(C.TRACK_TYPE_VIDEO) }
+                    }
                     items(playerState.videoTracks, key = { it.id }) { t ->
                         PopoverRow(t.label, t.selected) { onSelectTrack(t) }
                     }
                 }
                 PlayerMenuType.ASPECT -> {
-                    items(PlayerAspectMode.entries) { mode ->
-                        PopoverRow(mode.label, mode == playerState.aspectMode) { onSelectAspect(mode) }
+                    val modes = PlayerAspectMode.entries
+                    items(modes.size) { idx ->
+                        val mode = modes[idx]
+                        PopoverRow(
+                            text = mode.label,
+                            selected = mode == playerState.aspectMode,
+                            modifier = if (idx == 0) Modifier.focusRequester(firstItemFocusRequester) else Modifier
+                        ) { onSelectAspect(mode) }
                     }
                 }
                 PlayerMenuType.NONE -> {}
@@ -1124,31 +1465,240 @@ private fun PlayerPopoverMenu(
 }
 
 @Composable
-private fun PopoverRow(text: String, selected: Boolean, onClick: () -> Unit) {
+private fun PopoverRow(
+    text: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    leadingIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    badgeText: String? = null,
+    onClick: () -> Unit
+) {
     val glass = LocalBeamGlass.current
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
+            .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(10.dp))
             .background(if (selected) glass.accent else glass.searchFill)
             .tvClickable(shape = RoundedCornerShape(10.dp), focusedScale = 1.02f, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-            ),
-            color = Color.White,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        if (selected) {
-            Text("Active", style = MaterialTheme.typography.labelSmall, color = Color.White)
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (leadingIcon != null) {
+                Icon(
+                    imageVector = leadingIcon,
+                    contentDescription = null,
+                    tint = if (selected) Color.White else glass.linkCyan,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                ),
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        val tag = badgeText ?: if (selected) "Active" else null
+        if (tag != null) {
+            Text(
+                text = tag,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (selected) Color.White else glass.linkCyan,
+                modifier = Modifier.padding(start = 8.dp)
+            )
         }
     }
+}
+
+@Composable
+private fun SubtitleUrlDialog(
+    playerController: StreamPlayerController,
+    onLoaded: (com.example.player.ExternalSubtitle) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val glass = LocalBeamGlass.current
+    val scope = rememberCoroutineScope()
+    val inputFocus = remember { FocusRequester() }
+    var urlText by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(false) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        delay(80L)
+        runCatching { inputFocus.requestFocus() }
+    }
+
+    val submit: () -> Unit = {
+        if (!loading) {
+            loading = true
+            errorMsg = null
+            scope.launch {
+                val res = playerController.downloadSubtitleFromUrl(urlText)
+                loading = false
+                res.onSuccess(onLoaded).onFailure { err ->
+                    errorMsg = err.message ?: "Failed to download subtitle."
+                }
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.65f))
+            .clickable(onClick = onDismiss),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth(0.76f)
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color(0xF00A1038))
+                .border(1.dp, glass.borderStrong, RoundedCornerShape(20.dp))
+                .clickable(enabled = false) {}
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Filled.ClosedCaption, null, tint = glass.linkCyan, modifier = Modifier.size(20.dp))
+                    Text(
+                        text = "Load Subtitle from URL",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .tvClickable(shape = CircleShape, onClick = onDismiss),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Filled.Close, "Close", tint = Color.White)
+                }
+            }
+
+            Text(
+                text = "Paste a direct HTTPS/HTTP link to a .srt, .vtt, .ass, .ssa, or .zip subtitle file (max 5 MB).",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.78f)
+            )
+
+            OutlinedTextField(
+                value = urlText,
+                onValueChange = {
+                    urlText = it
+                    errorMsg = null
+                },
+                singleLine = true,
+                placeholder = { Text("https://example.com/movie.srt", color = Color.White.copy(alpha = 0.45f)) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = glass.linkCyan,
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.35f),
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    cursorColor = glass.linkCyan
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("subtitle_url_input")
+                    .focusRequester(inputFocus)
+            )
+
+            if (errorMsg != null) {
+                Text(
+                    text = errorMsg.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = glass.liveRed
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .testTag("subtitle_url_cancel_button")
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color.White.copy(alpha = 0.14f))
+                        .tvClickable(shape = RoundedCornerShape(14.dp), onClick = onDismiss)
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("Cancel", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                }
+
+                Row(
+                    modifier = Modifier
+                        .testTag("subtitle_url_load_button")
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(glass.accent)
+                        .tvClickable(shape = RoundedCornerShape(14.dp), enabled = !loading && urlText.isNotBlank(), onClick = submit)
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (loading) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Text(
+                        text = if (loading) "Downloading..." else "Load Subtitle",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun resolveDocumentDisplayName(context: Context, uri: Uri): String? = runCatching {
+    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) {
+            val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (idx >= 0) cursor.getString(idx) else null
+        } else null
+    }
+}.getOrNull() ?: uri.lastPathSegment
+
+private fun buildOpenSubtitlesUrl(rawTitle: String): String {
+    val cleaned = rawTitle
+        .replace(Regex("\\[[^\\]]*]|\\([^)]*(?:4K|UHD|FHD|HD|HEVC|1080p|720p|EN|ENG|AR|FR|ES|MULTI)[^)]*\\)", RegexOption.IGNORE_CASE), " ")
+        .replace(Regex("\\b(4K|UHD|FHD|HD|HEVC|H265|H264|VIP|RAW)\\b", RegexOption.IGNORE_CASE), " ")
+        .replace(Regex("[:|]+"), " ")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+        .ifBlank { rawTitle.trim() }
+    val encoded = runCatching { URLEncoder.encode(cleaned, "UTF-8") }.getOrDefault(cleaned)
+    return "https://www.opensubtitles.org/en/search2/sublanguageid-all/moviename-$encoded"
 }
 
 private fun formatDuration(ms: Long): String {

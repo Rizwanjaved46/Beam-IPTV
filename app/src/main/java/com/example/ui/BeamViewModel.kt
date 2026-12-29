@@ -740,11 +740,9 @@ class BeamViewModel(private val container: AppContainer) : ViewModel() {
                 0L
             }
             val url = XtreamApi.buildVodUrl(account, vod.streamId, vod.containerExtension)
-            val fallbacks = buildVodFallbackUrls(account, vod.streamId, vod.containerExtension)
             player.play(
                 PlaybackRequest(
                     url = url,
-                    fallbackUrls = fallbacks,
                     title = vod.name,
                     subtitle = vod.releaseDate.ifBlank { "Movie" },
                     mediaType = MediaType.VOD,
@@ -756,26 +754,6 @@ class BeamViewModel(private val container: AppContainer) : ViewModel() {
             )
             _isFullscreenPlayer.value = true
         }
-    }
-
-    private fun buildVodFallbackUrls(
-        account: com.example.data.local.AccountProfile,
-        streamId: Int,
-        primaryExt: String
-    ): List<String> {
-        val normalized = primaryExt.trim().lowercase().ifBlank { "mp4" }
-        val altExts = listOf("mp4", "mkv", "ts", "avi").filterNot { it == normalized }
-        return altExts.take(2).map { XtreamApi.buildVodUrl(account, streamId, it) }
-    }
-
-    private fun buildEpisodeFallbackUrls(
-        account: com.example.data.local.AccountProfile,
-        episodeId: String,
-        primaryExt: String
-    ): List<String> {
-        val normalized = primaryExt.trim().lowercase().ifBlank { "mp4" }
-        val altExts = listOf("mp4", "mkv", "ts").filterNot { it == normalized }
-        return altExts.take(2).map { XtreamApi.buildSeriesEpisodeUrl(account, episodeId, it) }
     }
 
     fun openSeriesDetail(series: SeriesEntity) {
@@ -808,11 +786,9 @@ class BeamViewModel(private val container: AppContainer) : ViewModel() {
                 0L
             }
             val url = XtreamApi.buildSeriesEpisodeUrl(account, episode.episodeId, episode.containerExtension)
-            val fallbacks = buildEpisodeFallbackUrls(account, episode.episodeId, episode.containerExtension)
             player.play(
                 PlaybackRequest(
                     url = url,
-                    fallbackUrls = fallbacks,
                     title = "${series.name} · S${episode.seasonNumber}E${episode.episodeNumber}",
                     subtitle = episode.title,
                     mediaType = MediaType.EPISODE,
@@ -842,11 +818,9 @@ class BeamViewModel(private val container: AppContainer) : ViewModel() {
             MediaType.VOD.name -> {
                 val id = item.contentId.toIntOrNull() ?: return
                 val url = XtreamApi.buildVodUrl(account, id, item.containerExtension)
-                val fallbacks = buildVodFallbackUrls(account, id, item.containerExtension)
                 player.play(
                     PlaybackRequest(
                         url = url,
-                        fallbackUrls = fallbacks,
                         title = item.title,
                         subtitle = item.subtitle,
                         mediaType = MediaType.VOD,
@@ -860,11 +834,9 @@ class BeamViewModel(private val container: AppContainer) : ViewModel() {
             }
             MediaType.EPISODE.name -> {
                 val url = XtreamApi.buildSeriesEpisodeUrl(account, item.contentId, item.containerExtension)
-                val fallbacks = buildEpisodeFallbackUrls(account, item.contentId, item.containerExtension)
                 player.play(
                     PlaybackRequest(
                         url = url,
-                        fallbackUrls = fallbacks,
                         title = item.title,
                         subtitle = item.subtitle,
                         mediaType = MediaType.EPISODE,

@@ -1,7 +1,10 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -14,6 +17,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,12 +39,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +58,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -56,6 +67,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +80,8 @@ import com.example.data.local.EpisodeEntity
 import com.example.data.local.LiveChannelEntity
 import com.example.data.local.SeriesEntity
 import com.example.data.local.VodEntity
+import com.example.data.network.MetadataItem
+import com.example.data.network.XtreamApi
 import com.example.ui.CATEGORY_ALL
 import com.example.ui.CATEGORY_FAVORITES
 import com.example.ui.CatalogSortMode
@@ -666,6 +680,7 @@ private fun formatUploadBadge(rawEpoch: Long): String {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun VodDetailView(
     vod: VodEntity,
@@ -676,6 +691,12 @@ private fun VodDetailView(
     modifier: Modifier = Modifier
 ) {
     val glass = LocalBeamGlass.current
+    val metadataItems = remember(vod.metadataJson) { XtreamApi.decodeMetadata(vod.metadataJson) }
+    val quickBadges = remember(metadataItems, vod.containerExtension) {
+        extractQuickSpecBadges(metadataItems, vod.containerExtension)
+    }
+    val isLoadingMeta = !vod.detailLoaded || vod.metadataJson.isBlank()
+
     Box(modifier = modifier.fillMaxSize().glassPanel(cornerRadius = 18.dp, strongBorder = true)) {
         if (vod.backdropUrl.isNotBlank() || vod.streamIcon.isNotBlank()) {
             AsyncImage(
@@ -689,73 +710,106 @@ private fun VodDetailView(
                     .fillMaxSize()
                     .background(
                         Brush.horizontalGradient(
-                            colors = listOf(glass.canvas.copy(alpha = 0.95f), glass.canvas.copy(alpha = 0.65f))
+                            colors = listOf(glass.canvas.copy(alpha = 0.96f), glass.canvas.copy(alpha = 0.78f))
                         )
                     )
             )
         }
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = glass.textPrimary)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = glass.textPrimary)
+                        }
+                        Text(
+                            vod.name,
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = glass.textPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
-                    Text(vod.name, style = MaterialTheme.typography.headlineMedium, color = glass.textPrimary, modifier = Modifier.weight(1f))
-                }
-                Text(
-                    text = listOfNotNull(
+                    val subtitle = listOfNotNull(
                         vod.releaseDate.takeIf { it.isNotBlank() },
                         vod.duration.takeIf { it.isNotBlank() },
                         vod.rating.takeIf { it.isNotBlank() }?.let { "★ $it" }
-                    ).joinToString(" · "),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = glass.linkCyan
-                )
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Row(
-                        modifier = Modifier
-                            .testTag("vod_detail_play_button")
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(glass.accent)
-                            .tvClickable(shape = RoundedCornerShape(20.dp), focusedScale = 1.05f, onClick = onPlay)
-                            .padding(horizontal = 22.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                        Text("Play / Resume", style = MaterialTheme.typography.labelLarge, color = Color.White)
-                    }
-                    IconButton(onClick = onToggleFavorite) {
-                        Icon(
-                            imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                            contentDescription = stringResource(R.string.cd_favorite),
-                            tint = if (isFavorite) glass.liveRed else glass.textPrimary
+                    ).joinToString(" · ")
+                    if (subtitle.isNotBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = glass.linkCyan
                         )
                     }
+                    if (quickBadges.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(top = 2.dp)
+                        ) {
+                            quickBadges.forEach { badge ->
+                                SpecBadgeChip(badge)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .testTag("vod_detail_play_button")
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(glass.accent)
+                                .tvClickable(shape = RoundedCornerShape(20.dp), focusedScale = 1.05f, onClick = onPlay)
+                                .padding(horizontal = 22.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Text("Play / Resume", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                        }
+                        IconButton(onClick = onToggleFavorite) {
+                            Icon(
+                                imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                contentDescription = stringResource(R.string.cd_favorite),
+                                tint = if (isFavorite) glass.liveRed else glass.textPrimary
+                            )
+                        }
+                    }
+                    if (vod.plot.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(vod.plot, style = MaterialTheme.typography.bodyLarge, color = glass.textPrimary)
+                    }
+                    if (metadataItems.isEmpty() && vod.director.isNotBlank()) {
+                        Text("Director: ${vod.director}", style = MaterialTheme.typography.bodyMedium, color = glass.textSecondary)
+                    }
+                    if (metadataItems.isEmpty() && vod.cast.isNotBlank()) {
+                        Text("Cast: ${vod.cast}", style = MaterialTheme.typography.bodyMedium, color = glass.textSecondary)
+                    }
                 }
-                if (vod.plot.isNotBlank()) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(vod.plot, style = MaterialTheme.typography.bodyLarge, color = glass.textPrimary)
-                }
-                if (vod.director.isNotBlank()) {
-                    Text("Director: ${vod.director}", style = MaterialTheme.typography.bodyMedium, color = glass.textSecondary)
-                }
-                if (vod.cast.isNotBlank()) {
-                    Text("Cast: ${vod.cast}", style = MaterialTheme.typography.bodyMedium, color = glass.textSecondary)
-                }
+            }
+            item {
+                MetadataSection(
+                    items = metadataItems,
+                    isLoading = isLoadingMeta,
+                    title = "Provider Metadata"
+                )
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SeriesDetailView(
     series: SeriesEntity,
@@ -772,47 +826,90 @@ private fun SeriesDetailView(
     val seasonEpisodes = remember(episodes, selectedSeason) {
         episodes.filter { it.seasonNumber == selectedSeason }
     }
+    val seriesMeta = remember(series.metadataJson) { XtreamApi.decodeMetadata(series.metadataJson) }
+    val seriesBadges = remember(seriesMeta) { extractQuickSpecBadges(seriesMeta, "") }
+    val expandedEpisodeIds = remember(series.seriesId) { mutableStateMapOf<String, Boolean>() }
+    val isLoadingMeta = !series.detailLoaded || series.metadataJson.isBlank()
 
     Row(
         modifier = modifier.fillMaxSize().glassPanel(cornerRadius = 18.dp, strongBorder = true).padding(12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column(modifier = Modifier.weight(0.45f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = glass.textPrimary)
-                }
-                Text(series.name, style = MaterialTheme.typography.titleLarge, color = glass.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                IconButton(onClick = onToggleFavorite) {
-                    Icon(
-                        if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                        stringResource(R.string.cd_favorite),
-                        tint = if (isFavorite) glass.liveRed else glass.textPrimary
-                    )
-                }
-            }
-            if (series.plot.isNotBlank()) {
-                Text(series.plot, style = MaterialTheme.typography.bodyMedium, color = glass.textSecondary, maxLines = 5, overflow = TextOverflow.Ellipsis)
-            }
-            if (series.cast.isNotBlank()) {
-                Text("Cast: ${series.cast}", style = MaterialTheme.typography.bodySmall, color = glass.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            if (seasons.isNotEmpty()) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(seasons) { s ->
-                        PillChip(
-                            label = "Season $s",
-                            selected = s == selectedSeason,
-                            onClick = { selectedSeason = s }
+        LazyColumn(
+            modifier = Modifier.weight(0.45f).fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(bottom = 12.dp)
+        ) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = glass.textPrimary)
+                        }
+                        Text(
+                            series.name,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = glass.textPrimary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
+                        IconButton(onClick = onToggleFavorite) {
+                            Icon(
+                                if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                stringResource(R.string.cd_favorite),
+                                tint = if (isFavorite) glass.liveRed else glass.textPrimary
+                            )
+                        }
+                    }
+                    val subtitle = listOfNotNull(
+                        series.releaseDate.takeIf { it.isNotBlank() },
+                        series.genre.takeIf { it.isNotBlank() },
+                        series.rating.takeIf { it.isNotBlank() }?.let { "★ $it" }
+                    ).joinToString(" · ")
+                    if (subtitle.isNotBlank()) {
+                        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = glass.linkCyan)
+                    }
+                    if (seriesBadges.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            seriesBadges.forEach { badge ->
+                                SpecBadgeChip(badge)
+                            }
+                        }
+                    }
+                    if (series.plot.isNotBlank()) {
+                        Text(series.plot, style = MaterialTheme.typography.bodyMedium, color = glass.textSecondary)
+                    }
+                    if (seasons.isNotEmpty()) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(seasons) { s ->
+                                PillChip(
+                                    label = "Season $s",
+                                    selected = s == selectedSeason,
+                                    onClick = { selectedSeason = s }
+                                )
+                            }
+                        }
                     }
                 }
+            }
+            item {
+                MetadataSection(
+                    items = seriesMeta,
+                    isLoading = isLoadingMeta,
+                    title = "Series Metadata",
+                    compact = true
+                )
             }
         }
 
         LazyColumn(
             modifier = Modifier.weight(0.55f).fillMaxHeight(),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            contentPadding = PaddingValues(bottom = 12.dp)
         ) {
             if (seasonEpisodes.isEmpty()) {
                 item {
@@ -825,44 +922,278 @@ private fun SeriesDetailView(
                 }
             } else {
                 items(seasonEpisodes, key = { it.episodeId }) { ep ->
-                    Row(
+                    val epMeta = remember(ep.metadataJson) { XtreamApi.decodeMetadata(ep.metadataJson) }
+                    val isExpanded = expandedEpisodeIds[ep.episodeId] == true
+                    val epSummary = remember(ep, epMeta) {
+                        val res = epMeta.firstOrNull { it.label == "Resolution" }?.value
+                            ?.substringAfter("(", "")?.substringBefore(")")
+                            ?.takeIf { it.isNotBlank() }
+                        listOfNotNull(
+                            ep.duration.takeIf { it.isNotBlank() },
+                            ep.containerExtension.takeIf { it.isNotBlank() }?.uppercase(Locale.US),
+                            res,
+                            ep.plot.takeIf { it.isNotBlank() && ep.duration.isBlank() }
+                        ).joinToString(" · ")
+                    }
+
+                    Column(
                         modifier = Modifier
-                            .testTag("episode_row_${ep.episodeId}")
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .background(glass.searchFill)
                             .border(1.dp, glass.borderSubtle, RoundedCornerShape(12.dp))
-                            .tvClickable(shape = RoundedCornerShape(12.dp), focusedScale = 1.02f) { onPlayEpisode(ep) }
-                            .padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Box(
+                        Row(
                             modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(17.dp))
-                                .background(glass.accent),
-                            contentAlignment = Alignment.Center
+                                .testTag("episode_row_${ep.episodeId}")
+                                .fillMaxWidth()
+                                .tvClickable(shape = RoundedCornerShape(12.dp), focusedScale = 1.015f) { onPlayEpisode(ep) }
+                                .padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(Icons.Filled.PlayArrow, "Play episode", tint = Color.White, modifier = Modifier.size(18.dp))
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "E${ep.episodeNumber} · ${ep.title}",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                color = glass.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (ep.duration.isNotBlank() || ep.plot.isNotBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(17.dp))
+                                    .background(glass.accent),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Filled.PlayArrow, "Play episode", tint = Color.White, modifier = Modifier.size(18.dp))
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = ep.duration.ifBlank { ep.plot },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = glass.textSecondary,
+                                    text = "E${ep.episodeNumber} · ${ep.title}",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = glass.textPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                if (epSummary.isNotBlank()) {
+                                    Text(
+                                        text = epSummary,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = glass.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
+                            if (epMeta.isNotEmpty() || ep.plot.isNotBlank()) {
+                                IconButton(
+                                    onClick = { expandedEpisodeIds[ep.episodeId] = !isExpanded },
+                                    modifier = Modifier.testTag("episode_info_${ep.episodeId}")
+                                ) {
+                                    Icon(
+                                        imageVector = if (isExpanded) Icons.Filled.Info else Icons.Outlined.Info,
+                                        contentDescription = "Episode details",
+                                        tint = if (isExpanded) glass.linkCyan else glass.textSecondary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+                        AnimatedVisibility(visible = isExpanded) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (ep.plot.isNotBlank()) {
+                                    Text(
+                                        text = ep.plot,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = glass.textSecondary
+                                    )
+                                }
+                                if (epMeta.isNotEmpty()) {
+                                    MetadataSection(
+                                        items = epMeta,
+                                        isLoading = false,
+                                        title = "Episode Metadata",
+                                        compact = true
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpecBadgeChip(label: String) {
+    val glass = LocalBeamGlass.current
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(glass.linkCyan.copy(alpha = 0.14f))
+            .border(0.8.dp, glass.linkCyan.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 8.dp, vertical = 3.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = glass.linkCyan,
+            maxLines = 1
+        )
+    }
+}
+
+private fun extractQuickSpecBadges(items: List<MetadataItem>, containerExt: String): List<String> {
+    val badges = mutableListOf<String>()
+    val ext = containerExt.trim().uppercase(Locale.US)
+    if (ext.isNotBlank()) badges.add(ext)
+    items.firstOrNull { it.label == "Resolution" }?.value?.let { res ->
+        val shortTag = res.substringAfter("(", "").substringBefore(")").ifBlank { res }
+        badges.add(shortTag)
+    }
+    items.firstOrNull { it.label == "Video Codec" }?.value?.let { codec ->
+        badges.add(codec.substringBefore(" /").trim())
+    }
+    items.firstOrNull { it.label == "Audio Codec" }?.value?.let { codec ->
+        val short = when {
+            codec.contains("E-AC-3") -> "E-AC-3"
+            codec.contains("AC-3") -> "AC-3"
+            codec.contains("TrueHD") -> "TrueHD"
+            else -> codec
+        }
+        badges.add(short)
+    }
+    items.firstOrNull { it.label == "Language" }?.value?.let { lang ->
+        if (lang.length <= 6) badges.add(lang)
+    }
+    items.firstOrNull { it.label == "MPAA Rating" || it.label == "Age Rating" }?.value?.let { age ->
+        if (age.length <= 10) badges.add(age)
+    }
+    return badges.distinct().take(6)
+}
+
+private fun isSafeWebUrl(value: String): Boolean =
+    value.startsWith("https://", ignoreCase = true) || value.startsWith("http://", ignoreCase = true)
+
+@Composable
+private fun MetadataSection(
+    items: List<MetadataItem>,
+    isLoading: Boolean,
+    title: String = "Provider Metadata",
+    compact: Boolean = false
+) {
+    val glass = LocalBeamGlass.current
+    val context = LocalContext.current
+    val grouped = remember(items) { items.groupBy { it.category } }
+
+    Column(
+        modifier = Modifier
+            .testTag("provider_metadata_section")
+            .fillMaxWidth()
+            .glassPanel(cornerRadius = if (compact) 10.dp else 14.dp)
+            .padding(if (compact) 10.dp else 14.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = title,
+                style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                color = glass.textPrimary
+            )
+            if (isLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = glass.linkCyan
+                )
+            } else if (items.isNotEmpty()) {
+                Text(
+                    text = "${items.size} fields",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = glass.textSecondary
+                )
+            }
+        }
+
+        if (items.isEmpty()) {
+            Text(
+                text = if (isLoading) "Fetching full metadata from provider..." else "No additional provider metadata available.",
+                style = MaterialTheme.typography.bodySmall,
+                color = glass.textSecondary
+            )
+        } else {
+            grouped.forEach { (category, categoryItems) ->
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = category.uppercase(Locale.US),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = glass.linkCyan,
+                        modifier = Modifier.padding(top = if (compact) 2.dp else 4.dp, bottom = 2.dp)
+                    )
+                    categoryItems.forEachIndexed { index, item ->
+                        val isUrl = isSafeWebUrl(item.value)
+                        val rowBaseMod = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (isUrl) {
+                                    Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .tvClickable(shape = RoundedCornerShape(8.dp), focusedScale = 1.01f) {
+                                            runCatching {
+                                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(item.value))
+                                                context.startActivity(intent)
+                                            }
+                                        }
+                                        .padding(horizontal = 4.dp, vertical = 6.dp)
+                                } else {
+                                    Modifier.padding(vertical = if (compact) 4.dp else 6.dp)
+                                }
+                            )
+                        Row(
+                            modifier = rowBaseMod,
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = item.label,
+                                style = (if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.bodySmall)
+                                    .copy(fontWeight = FontWeight.SemiBold),
+                                color = glass.textSecondary,
+                                modifier = Modifier.weight(0.38f)
+                            )
+                            Row(
+                                modifier = Modifier.weight(0.62f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = item.value,
+                                    style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
+                                    color = if (isUrl) glass.linkCyan else glass.textPrimary,
+                                    maxLines = if (isUrl) 1 else 6,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                if (isUrl) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                        contentDescription = "Open link",
+                                        tint = glass.linkCyan,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
+                        }
+                        if (index < categoryItems.lastIndex) {
+                            HorizontalDivider(
+                                thickness = 0.5.dp,
+                                color = glass.borderSubtle.copy(alpha = 0.45f)
+                            )
                         }
                     }
                 }

@@ -18,7 +18,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         WatchProgressEntity::class,
         FavoriteEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class BeamDatabase : RoomDatabase() {
@@ -34,13 +34,21 @@ abstract class BeamDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE vod_items ADD COLUMN metadataJson TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE series_items ADD COLUMN metadataJson TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE episodes ADD COLUMN metadataJson TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): BeamDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
                     context.applicationContext,
                     BeamDatabase::class.java,
                     "beam_iptv.db"
-                ).addMigrations(MIGRATION_1_2)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .fallbackToDestructiveMigration(true)
                     .build()
                     .also { instance = it }

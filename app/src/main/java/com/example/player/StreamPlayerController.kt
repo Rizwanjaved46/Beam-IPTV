@@ -14,17 +14,24 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.source.SingleSampleMediaSource
 import androidx.media3.exoplayer.source.UnrecognizedInputFormatException
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ExtractorsFactory
+import androidx.media3.extractor.mkv.MatroskaExtractor
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.extractor.ts.TsExtractor
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -44,6 +51,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.Request
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.InputStream
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+import java.util.zip.ZipInputStream
 
 enum class PlayerAspectMode(val label: String, val resizeMode: Int) {
     FIT("Fit", AspectRatioFrameLayout.RESIZE_MODE_FIT),
@@ -78,6 +93,13 @@ data class PlaybackRequest(
         (listOf(url) + fallbackUrls).filter { it.isNotBlank() }.distinct()
 }
 
+data class ExternalSubtitle(
+    val uri: Uri,
+    val label: String,
+    val mimeType: String,
+    val language: String = "und"
+)
+
 data class PlayerUiState(
     val currentRequest: PlaybackRequest? = null,
     val isPlaying: Boolean = false,
@@ -92,7 +114,8 @@ data class PlayerUiState(
     val activeFormatLabel: String = LiveStreamFormat.TS.label,
     val subtitleTracks: List<TrackOption> = emptyList(),
     val audioTracks: List<TrackOption> = emptyList(),
-    val videoTracks: List<TrackOption> = emptyList()
+    val videoTracks: List<TrackOption> = emptyList(),
+    val externalSubtitle: ExternalSubtitle? = null
 )
 
 @OptIn(UnstableApi::class)
@@ -106,14 +129,30 @@ class StreamPlayerController(
     private var candidateUrls: List<String> = emptyList()
     private var candidateIndex: Int = 0
     private var forcedMimeUrls = mutableSetOf<String>()
-    private var triedVodRecoveries = mutableSetOf<String>()
     private var lastConfiguredUa: String = iptvHttp.currentUserAgent
     private var activeUaOverride: String? = null
     private var preferPlatformHttp: Boolean = false
+    private var lastLoadedUrl: String? = null
+    private var lastForcedMime: String? = null
+    private var lastTsOnly: Boolean = false
+    private var lastUserAgentOverride: String? = null
+    private var lastUsePlatformHttp: Boolean = false
+    private var lastIsVod: Boolean = false
+    private var lastIsMovieOrSeries: Boolean = false
+    private var vodDisableMkvCuesSeek: Boolean = false
+    private val mkvNoCuesUrls = mutableSetOf<String>()
     private var reconnectJob: Job? = null
     private var probeJob: Job? = null
     private var progressJob: Job? = null
     private var checkpointCounter = 0
+
+    private val subtitleHttpClient by lazy {
+        iptvHttp.vodClient.newBuilder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .writeTimeout(10, TimeUnit.SECONDS)
+            .build()
+    }
 
     var onProgressCheckpoint: ((PlaybackRequest, Long, Long) -> Unit)? = null
 
@@ -132,6 +171,26 @@ class StreamPlayerController(
         }
         return activeUaOverride ?: iptvHttp.currentUserAgent
     }
+
+    private fun isVodOrSeries(mediaType: MediaType): Boolean =
+        mediaType == MediaType.VOD || mediaType == MediaType.EPISODE
+
+    private fun createVodDataSourceFactory(): DataSource.Factory =
+        DefaultHttpDataSource.Factory()
+            .setUserAgent(iptvHttp.currentUserAgent)
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(20_000)
+            .setReadTimeoutMs(30_000)
+            .setDefaultRequestProperties(
+                mapOf("Accept-Encoding" to "identity")
+            )
+
+    private fun createVodExtractorsFactory(disableMkvCuesSeek: Boolean): DefaultExtractorsFactory =
+        createDefaultExtractorsFactory().apply {
+            if (disableMkvCuesSeek) {
+                setMatroskaExtractorFlags(MatroskaExtractor.FLAG_DISABLE_SEEK_FOR_CUES)
+            }
+        }
 
     private fun createDataSourceFactory(
         userAgentOverride: String? = null,
@@ -180,6 +239,8 @@ class StreamPlayerController(
     private fun buildPlayer(profile: BufferProfile): ExoPlayer {
         val dataSourceFactory = createDataSourceFactory()
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory, createDefaultExtractorsFactory())
+        val renderersFactory = DefaultRenderersFactory(context)
+            .setEnableDecoderFallback(true)
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
                 profile.minBufferMs,
@@ -190,6 +251,7 @@ class StreamPlayerController(
             .build()
 
         return ExoPlayer.Builder(context)
+            .setRenderersFactory(renderersFactory)
             .setMediaSourceFactory(mediaSourceFactory)
             .setLoadControl(loadControl)
             .setAudioAttributes(
@@ -278,8 +340,9 @@ class StreamPlayerController(
         reconnectJob?.cancel()
         probeJob?.cancel()
         forcedMimeUrls.clear()
-        triedVodRecoveries.clear()
-        candidateUrls = request.allCandidateUrls()
+        val movieOrSeries = isVodOrSeries(request.mediaType)
+        vodDisableMkvCuesSeek = movieOrSeries && mkvNoCuesUrls.contains(request.url)
+        candidateUrls = if (movieOrSeries) listOf(request.url) else request.allCandidateUrls()
         candidateIndex = 0
 
         val hadActive = _state.value.currentRequest != null
@@ -297,6 +360,7 @@ class StreamPlayerController(
             currentRequest = request,
             isBuffering = true,
             reconnectAttempt = 0,
+            maxReconnectAttempts = if (movieOrSeries) VOD_MAX_RETRIES else 3,
             statusNotice = null,
             errorMessage = null,
             positionMs = request.startPositionMs,
@@ -304,7 +368,8 @@ class StreamPlayerController(
             activeFormatLabel = formatLabel,
             subtitleTracks = emptyList(),
             audioTracks = emptyList(),
-            videoTracks = emptyList()
+            videoTracks = emptyList(),
+            externalSubtitle = null
         )
 
         val isLiveTs = request.mediaType == MediaType.LIVE && !request.isCatchUp
@@ -313,11 +378,25 @@ class StreamPlayerController(
             reconnectJob = scope.launch {
                 // Allow max_connections: 1 Xtream panels to tear down the previous TCP session
                 delay(220L)
-                loadUrl(initialUrl, request.startPositionMs, forcedMime = forcedMime, tsOnly = isLiveTs, isVod = !isLiveTs)
+                loadUrl(
+                    initialUrl,
+                    request.startPositionMs,
+                    forcedMime = forcedMime,
+                    tsOnly = isLiveTs,
+                    isVod = !isLiveTs,
+                    isMovieOrSeries = movieOrSeries
+                )
                 startProgressTicker()
             }
         } else {
-            loadUrl(initialUrl, request.startPositionMs, forcedMime = forcedMime, tsOnly = isLiveTs, isVod = !isLiveTs)
+            loadUrl(
+                initialUrl,
+                request.startPositionMs,
+                forcedMime = forcedMime,
+                tsOnly = isLiveTs,
+                isVod = !isLiveTs,
+                isMovieOrSeries = movieOrSeries
+            )
             startProgressTicker()
         }
     }
@@ -327,11 +406,18 @@ class StreamPlayerController(
         forcedMime: String?,
         userAgentOverride: String? = null,
         usePlatformHttp: Boolean = preferPlatformHttp,
-        isVod: Boolean = false
+        isVod: Boolean = false,
+        isMovieOrSeries: Boolean = false
     ): MediaSource {
+        if (isMovieOrSeries) {
+            val dataSourceFactory = createVodDataSourceFactory()
+            val mediaItem = MediaItem.Builder().setUri(Uri.parse(url)).build()
+            return DefaultMediaSourceFactory(dataSourceFactory, createVodExtractorsFactory(vodDisableMkvCuesSeek))
+                .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(6))
+                .createMediaSource(mediaItem)
+        }
+
         val dataSourceFactory = createDataSourceFactory(userAgentOverride, usePlatformHttp, isVod = isVod)
-        // Only force MIME for live MPEG-TS; let VOD/Series auto-sniff because Xtream panels
-        // frequently serve MKV/TS/HLS payloads behind .mp4 URLs.
         val mime = forcedMime
 
         val itemBuilder = MediaItem.Builder().setUri(Uri.parse(url))
@@ -368,10 +454,20 @@ class StreamPlayerController(
         tsOnly: Boolean = false,
         userAgentOverride: String? = null,
         usePlatformHttp: Boolean = preferPlatformHttp,
-        isVod: Boolean = false
+        isVod: Boolean = false,
+        isMovieOrSeries: Boolean = false,
+        resumePlayWhenReady: Boolean = true
     ) {
+        lastLoadedUrl = url
+        lastForcedMime = forcedMime
+        lastTsOnly = tsOnly
+        lastUserAgentOverride = userAgentOverride
+        lastUsePlatformHttp = usePlatformHttp
+        lastIsVod = isVod
+        lastIsMovieOrSeries = isMovieOrSeries
+
         val player = exoPlayer
-        val mediaSource = if (tsOnly) {
+        val baseSource = if (tsOnly) {
             val item = MediaItem.Builder()
                 .setUri(Uri.parse(url))
                 .setMimeType(MimeTypes.VIDEO_MP2T)
@@ -381,14 +477,37 @@ class StreamPlayerController(
                 createTsOnlyExtractorsFactory()
             ).createMediaSource(item)
         } else {
-            buildMediaSource(url, forcedMime, userAgentOverride, usePlatformHttp, isVod = isVod)
+            buildMediaSource(
+                url,
+                forcedMime,
+                userAgentOverride,
+                usePlatformHttp,
+                isVod = isVod,
+                isMovieOrSeries = isMovieOrSeries
+            )
         }
-        player.setMediaSource(mediaSource)
+
+        val extSub = _state.value.externalSubtitle
+        val finalSource: MediaSource = if (extSub != null) {
+            val subConfig = MediaItem.SubtitleConfiguration.Builder(extSub.uri)
+                .setMimeType(extSub.mimeType)
+                .setLanguage(extSub.language)
+                .setLabel(extSub.label)
+                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                .build()
+            val subSource = SingleSampleMediaSource.Factory(DefaultDataSource.Factory(context))
+                .createMediaSource(subConfig, C.TIME_UNSET)
+            MergingMediaSource(baseSource, subSource)
+        } else {
+            baseSource
+        }
+
+        player.setMediaSource(finalSource)
         if (startPositionMs > 0L) {
             player.seekTo(startPositionMs)
         }
         player.prepare()
-        player.playWhenReady = true
+        player.playWhenReady = resumePlayWhenReady
     }
 
     private fun shortUaLabel(ua: String): String =
@@ -558,6 +677,162 @@ class StreamPlayerController(
         val currentUrl = candidateUrls.getOrElse(candidateIndex) { req.url }
         val isLiveTs = req.mediaType == MediaType.LIVE && !req.isCatchUp
 
+        if (isVodOrSeries(req.mediaType)) {
+            val safeTarget = runCatching {
+                val u = Uri.parse(req.url)
+                "${u.scheme}://${u.host}/.../${u.lastPathSegment.orEmpty()}"
+            }.getOrDefault("unknown")
+            val causeChain = generateSequence<Throwable>(error.cause) { it.cause }
+                .take(4)
+                .joinToString(" -> ") { t ->
+                    val name = t.javaClass.simpleName
+                    val msg = t.message?.take(140).orEmpty()
+                    if (msg.isNotBlank()) "$name: $msg" else name
+                }
+            val isMkvVarintError = generateSequence<Throwable>(error.cause) { it.cause }
+                .any { it.message?.contains("varint length mask", ignoreCase = true) == true }
+            if (isMkvVarintError && !vodDisableMkvCuesSeek) {
+                Log.w(
+                    "BeamPlayer",
+                    "VOD MKV Cues seek failed; retrying sequentially without Cues target=$safeTarget cause=$causeChain"
+                )
+            } else {
+                Log.e(
+                    "BeamPlayer",
+                    "VOD error code=${error.errorCodeName} target=$safeTarget ua=${iptvHttp.currentUserAgent} disableMkvCues=$vodDisableMkvCuesSeek attempt=${_state.value.reconnectAttempt} cause=$causeChain",
+                    error
+                )
+            }
+
+            val lastPos = (_exoPlayer?.currentPosition?.takeIf { it > 0L } ?: _state.value.positionMs).coerceAtLeast(0L)
+            val nextAttempt = _state.value.reconnectAttempt + 1
+
+            val exoErr = error as? ExoPlaybackException
+            val isDecoderError = error.errorCode in listOf(
+                PlaybackException.ERROR_CODE_DECODING_FAILED,
+                PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+                PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+                PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
+            )
+            val formatUnsupportedOrExceeds = exoErr != null && exoErr.rendererFormatSupport in listOf(
+                C.FORMAT_EXCEEDS_CAPABILITIES,
+                C.FORMAT_UNSUPPORTED_SUBTYPE,
+                C.FORMAT_UNSUPPORTED_TYPE
+            )
+
+            // Stop immediately when the device decoder cannot handle the stream's codec/resolution
+            // (e.g., 4K 10-bit HEVC on an emulator) instead of hammering MediaCodec into Released state.
+            if (isDecoderError && (formatUnsupportedOrExceeds || nextAttempt > 1)) {
+                val fmt = exoErr?.rendererFormat
+                val res = fmt?.let { if (it.width > 0 && it.height > 0) "${it.width}×${it.height}" else null }
+                val codec = when (fmt?.sampleMimeType) {
+                    MimeTypes.VIDEO_H265 -> "HEVC / H.265"
+                    MimeTypes.VIDEO_AV1 -> "AV1"
+                    MimeTypes.VIDEO_VP9 -> "VP9"
+                    MimeTypes.VIDEO_H264 -> "H.264"
+                    else -> fmt?.sampleMimeType?.substringAfter("/")?.uppercase(Locale.US)
+                }
+                val spec = listOfNotNull(codec, res).joinToString(" ").ifBlank { "this video format" }
+                reconnectJob?.cancel()
+                runCatching {
+                    _exoPlayer?.stop()
+                    _exoPlayer?.clearMediaItems()
+                }
+                _state.value = _state.value.copy(
+                    isBuffering = false,
+                    isPlaying = false,
+                    statusNotice = null,
+                    errorMessage = if (formatUnsupportedOrExceeds) {
+                        "Playback error: ${error.errorCodeName}\nThis device cannot decode $spec. Try a 1080p/HD version or a 4K-capable device."
+                    } else {
+                        "Playback error: ${error.errorCodeName}\nVideo decoder failed for $spec."
+                    }
+                )
+                return
+            }
+
+            // When MatroskaExtractor hits a broken SeekHead/Cues varint offset on IPTV MKVs,
+            // switch immediately to sequential reading without seeking for Cues from byte 0.
+            if (isMkvVarintError && !vodDisableMkvCuesSeek && nextAttempt <= VOD_MAX_RETRIES) {
+                mkvNoCuesUrls.add(req.url)
+                vodDisableMkvCuesSeek = true
+                _state.value = _state.value.copy(
+                    reconnectAttempt = nextAttempt,
+                    maxReconnectAttempts = VOD_MAX_RETRIES,
+                    isBuffering = true,
+                    statusNotice = "Retrying MKV stream ($nextAttempt/$VOD_MAX_RETRIES)...",
+                    errorMessage = null
+                )
+                reconnectJob?.cancel()
+                reconnectJob = scope.launch {
+                    runCatching {
+                        exoPlayer.stop()
+                        exoPlayer.clearMediaItems()
+                    }
+                    iptvHttp.cancelStreamCalls()
+                    delay(150L)
+                    loadUrl(
+                        url = req.url,
+                        startPositionMs = 0L,
+                        forcedMime = null,
+                        tsOnly = false,
+                        isVod = true,
+                        isMovieOrSeries = true
+                    )
+                }
+                return
+            }
+
+            if (isMkvVarintError && vodDisableMkvCuesSeek) {
+                _state.value = _state.value.copy(
+                    isBuffering = false,
+                    isPlaying = false,
+                    statusNotice = null,
+                    errorMessage = "Playback error: ${error.errorCodeName}\nMalformed MKV stream (server file has a corrupted header/index)."
+                )
+                return
+            }
+
+            if (nextAttempt <= VOD_MAX_RETRIES) {
+                _state.value = _state.value.copy(
+                    reconnectAttempt = nextAttempt,
+                    maxReconnectAttempts = VOD_MAX_RETRIES,
+                    isBuffering = true,
+                    statusNotice = "Reconnecting ($nextAttempt/$VOD_MAX_RETRIES)...",
+                    errorMessage = null
+                )
+                reconnectJob?.cancel()
+                reconnectJob = scope.launch {
+                    exoPlayer.stop()
+                    exoPlayer.clearMediaItems()
+                    iptvHttp.cancelStreamCalls()
+                    delay(VOD_RETRY_DELAY_MS)
+                    loadUrl(
+                        url = req.url,
+                        startPositionMs = lastPos,
+                        forcedMime = null,
+                        tsOnly = false,
+                        isVod = true,
+                        isMovieOrSeries = true
+                    )
+                }
+            } else {
+                val rootCause = generateSequence<Throwable>(error.cause) { it.cause }.lastOrNull()
+                val detail = rootCause?.let {
+                    val name = it.javaClass.simpleName
+                    val msg = it.message?.replace(Regex("\\s+"), " ")?.trim()?.take(140).orEmpty()
+                    if (msg.isNotBlank()) "\n$name: $msg" else "\n$name"
+                }.orEmpty()
+                _state.value = _state.value.copy(
+                    isBuffering = false,
+                    isPlaying = false,
+                    statusNotice = null,
+                    errorMessage = "Playback error: ${error.errorCodeName}$detail"
+                )
+            }
+            return
+        }
+
         // Live TV: auto-fallback to flexible extractors on format error once before full probe,
         // and launch fast TS probe on format / 403 / 404 / 405 / IO failures.
         if (isLiveTs) {
@@ -584,11 +859,6 @@ class StreamPlayerController(
             }
             if (isFormatError || httpCode in listOf(403, 404, 405)) {
                 launchSmartTsProbe(req, "probe:$currentUrl:${httpCode ?: "fmt"}")
-                return
-            }
-        } else {
-            // VOD / Series / Catch-up: fast targeted recovery across engine, UA, and container ext
-            if (httpCode != 401 && launchNextVodRecovery(req, currentUrl, httpCode)) {
                 return
             }
         }
@@ -667,63 +937,6 @@ class StreamPlayerController(
         }
     }
 
-    private fun launchNextVodRecovery(
-        req: PlaybackRequest,
-        currentUrl: String,
-        httpCode: Int?
-    ): Boolean {
-        val currentUa = effectiveUserAgent()
-        val steps = buildList {
-            // 1) Switch to Android native HttpURLConnection (bypasses OkHttp TLS/fingerprint blocks)
-            add(Triple(currentUrl, currentUa, true) to "Switching engine...")
-            // 2) Try top alternate player User-Agents (VLC, Lavf, XCIPTV)
-            val altUas = listOf(
-                UserAgentPreset.VLC.headerValue,
-                UserAgentPreset.LAVF.headerValue,
-                UserAgentPreset.XCIPTV.headerValue
-            ).filterNot { it == currentUa }
-            for (ua in altUas) {
-                add(Triple(currentUrl, ua, false) to "Trying ${shortUaLabel(ua)}...")
-            }
-            // 3) Try alternate container extension URLs (.mp4 <-> .mkv <-> .ts)
-            if (httpCode != 403) {
-                for (altUrl in candidateUrls.drop(1)) {
-                    add(Triple(altUrl, currentUa, false) to "Trying ${formatLabelFor(altUrl, req.containerExtension)}...")
-                }
-            }
-        }
-
-        val next = steps.firstOrNull { (combo, _) ->
-            val key = "${combo.first}|${combo.second}|${combo.third}"
-            triedVodRecoveries.add(key)
-        } ?: return false
-
-        val (targetUrl, ua, usePlatform) = next.first
-        val notice = next.second
-        _state.value = _state.value.copy(
-            isBuffering = true,
-            statusNotice = notice,
-            activeFormatLabel = formatLabelFor(targetUrl, req.containerExtension),
-            errorMessage = null
-        )
-        reconnectJob?.cancel()
-        reconnectJob = scope.launch {
-            exoPlayer.stop()
-            exoPlayer.clearMediaItems()
-            iptvHttp.cancelStreamCalls()
-            delay(180L)
-            loadUrl(
-                url = targetUrl,
-                startPositionMs = _state.value.positionMs,
-                forcedMime = null,
-                tsOnly = false,
-                userAgentOverride = ua,
-                usePlatformHttp = usePlatform,
-                isVod = true
-            )
-        }
-        return true
-    }
 
     private fun advanceToNextCandidate(req: PlaybackRequest) {
         candidateIndex++
@@ -821,15 +1034,231 @@ class StreamPlayerController(
             .build()
     }
 
+    fun attachExternalSubtitle(subtitle: ExternalSubtitle) {
+        _state.value = _state.value.copy(externalSubtitle = subtitle)
+        val url = lastLoadedUrl ?: return
+        if (_state.value.currentRequest == null) return
+        val player = exoPlayer
+        val pos = player.currentPosition.coerceAtLeast(0L)
+        val wasPlaying = player.playWhenReady
+        clearTrackOverride(C.TRACK_TYPE_TEXT)
+        loadUrl(
+            url = url,
+            startPositionMs = pos,
+            forcedMime = lastForcedMime,
+            tsOnly = lastTsOnly,
+            userAgentOverride = lastUserAgentOverride,
+            usePlatformHttp = lastUsePlatformHttp,
+            isVod = lastIsVod,
+            isMovieOrSeries = lastIsMovieOrSeries,
+            resumePlayWhenReady = wasPlaying
+        )
+    }
+
+    fun removeExternalSubtitle() {
+        val hadExternal = _state.value.externalSubtitle != null
+        _state.value = _state.value.copy(externalSubtitle = null)
+        if (!hadExternal) return
+        val url = lastLoadedUrl ?: return
+        if (_state.value.currentRequest == null) return
+        val player = exoPlayer
+        val pos = player.currentPosition.coerceAtLeast(0L)
+        val wasPlaying = player.playWhenReady
+        loadUrl(
+            url = url,
+            startPositionMs = pos,
+            forcedMime = lastForcedMime,
+            tsOnly = lastTsOnly,
+            userAgentOverride = lastUserAgentOverride,
+            usePlatformHttp = lastUsePlatformHttp,
+            isVod = lastIsVod,
+            isMovieOrSeries = lastIsMovieOrSeries,
+            resumePlayWhenReady = wasPlaying
+        )
+    }
+
+    suspend fun importSubtitleFromUri(uri: Uri, displayName: String?): Result<ExternalSubtitle> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val rawBytes = context.contentResolver.openInputStream(uri)?.use { stream ->
+                    readBytesWithLimit(stream, MAX_SUBTITLE_BYTES)
+                } ?: throw IllegalStateException("Could not read selected file.")
+                persistSubtitlePayload(rawBytes, displayName ?: "Custom Subtitle", sourcePrefix = "local")
+            }
+        }
+
+    suspend fun downloadSubtitleFromUrl(rawUrl: String): Result<ExternalSubtitle> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val trimmed = rawUrl.trim()
+                val parsed = Uri.parse(trimmed)
+                val scheme = parsed.scheme?.lowercase(Locale.US)
+                if (scheme != "http" && scheme != "https") {
+                    throw IllegalArgumentException("Enter a valid http:// or https:// subtitle URL.")
+                }
+                if (parsed.host.isNullOrBlank()) {
+                    throw IllegalArgumentException("Subtitle URL is missing a hostname.")
+                }
+                val request = Request.Builder()
+                    .url(trimmed)
+                    .header("Accept", "*/*")
+                    .get()
+                    .build()
+                subtitleHttpClient.newCall(request).execute().use { res ->
+                    if (!res.isSuccessful) {
+                        throw IllegalStateException("Download failed (HTTP ${res.code}).")
+                    }
+                    val body = res.body ?: throw IllegalStateException("Empty subtitle response.")
+                    val rawBytes = body.byteStream().use { readBytesWithLimit(it, MAX_SUBTITLE_BYTES) }
+                    val contentDisposition = res.header("Content-Disposition").orEmpty()
+                    val dispositionName = Regex("filename\\*?=(?:UTF-8'')?\"?([^\";]+)\"?", RegexOption.IGNORE_CASE)
+                        .find(contentDisposition)?.groupValues?.getOrNull(1)
+                    val pathName = parsed.lastPathSegment
+                    val contentType = res.header("Content-Type").orEmpty()
+                    persistSubtitlePayload(
+                        rawBytes = rawBytes,
+                        hintName = dispositionName ?: pathName ?: "Online Subtitle",
+                        contentTypeHint = contentType,
+                        sourcePrefix = "remote"
+                    )
+                }
+            }
+        }
+
+    private fun readBytesWithLimit(stream: InputStream, maxBytes: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val read = stream.read(buf)
+            if (read <= 0) break
+            total += read
+            if (total > maxBytes) {
+                throw IllegalArgumentException("Subtitle file exceeds the 5 MB limit.")
+            }
+            out.write(buf, 0, read)
+        }
+        val result = out.toByteArray()
+        if (result.isEmpty()) throw IllegalStateException("Subtitle file is empty.")
+        return result
+    }
+
+    private fun persistSubtitlePayload(
+        rawBytes: ByteArray,
+        hintName: String,
+        contentTypeHint: String = "",
+        sourcePrefix: String
+    ): ExternalSubtitle {
+        var bytes = rawBytes
+        var effectiveName = hintName.substringAfterLast('/').substringBefore('?').trim()
+        val isZip = effectiveName.endsWith(".zip", ignoreCase = true) ||
+            contentTypeHint.contains("zip", ignoreCase = true) ||
+            (bytes.size >= 4 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4B.toByte())
+
+        if (isZip) {
+            val extracted = extractFirstSubtitleFromZip(bytes)
+                ?: throw IllegalStateException("ZIP archive does not contain a supported subtitle (.srt, .vtt, .ass, .ssa).")
+            effectiveName = extracted.first
+            bytes = extracted.second
+        }
+
+        val (ext, mime) = detectSubtitleFormat(effectiveName, contentTypeHint, bytes)
+        val preview = runCatching {
+            String(bytes, 0, minOf(bytes.size, 256), Charsets.UTF_8).trimStart().lowercase(Locale.US)
+        }.getOrDefault("")
+        if (preview.startsWith("<!doctype html") || preview.startsWith("<html")) {
+            throw IllegalStateException("That URL returned a webpage instead of a subtitle file. Paste a direct .srt/.vtt/.ass link.")
+        }
+
+        val dir = File(context.cacheDir, "subtitles").apply { mkdirs() }
+        pruneOldSubtitleCache(dir)
+        val target = File(dir, "${sourcePrefix}_${System.currentTimeMillis()}.$ext")
+        target.writeBytes(bytes)
+
+        val label = cleanSubtitleLabel(effectiveName, ext)
+        return ExternalSubtitle(
+            uri = Uri.fromFile(target),
+            label = label,
+            mimeType = mime
+        )
+    }
+
+    private fun extractFirstSubtitleFromZip(zipBytes: ByteArray): Pair<String, ByteArray>? {
+        val supported = setOf("srt", "vtt", "ass", "ssa", "ttml", "xml")
+        ZipInputStream(ByteArrayInputStream(zipBytes)).use { zis ->
+            while (true) {
+                val entry = zis.nextEntry ?: break
+                if (entry.isDirectory) continue
+                val baseName = entry.name.substringAfterLast('/').substringAfterLast('\\')
+                val ext = baseName.substringAfterLast('.', "").lowercase(Locale.US)
+                if (ext in supported) {
+                    val data = readBytesWithLimit(zis, MAX_SUBTITLE_BYTES)
+                    return baseName to data
+                }
+            }
+        }
+        return null
+    }
+
+    private fun detectSubtitleFormat(name: String, contentType: String, bytes: ByteArray): Pair<String, String> {
+        val ext = name.substringAfterLast('.', "").lowercase(Locale.US)
+        when (ext) {
+            "srt" -> return "srt" to MimeTypes.APPLICATION_SUBRIP
+            "vtt" -> return "vtt" to MimeTypes.TEXT_VTT
+            "ass" -> return "ass" to MimeTypes.TEXT_SSA
+            "ssa" -> return "ssa" to MimeTypes.TEXT_SSA
+            "ttml", "xml" -> return "ttml" to MimeTypes.APPLICATION_TTML
+        }
+        val ct = contentType.lowercase(Locale.US)
+        when {
+            ct.contains("vtt") -> return "vtt" to MimeTypes.TEXT_VTT
+            ct.contains("subrip") || ct.contains("srt") -> return "srt" to MimeTypes.APPLICATION_SUBRIP
+            ct.contains("ssa") || ct.contains("ass") -> return "ass" to MimeTypes.TEXT_SSA
+            ct.contains("ttml") -> return "ttml" to MimeTypes.APPLICATION_TTML
+        }
+        val head = runCatching {
+            String(bytes, 0, minOf(bytes.size, 1024), Charsets.UTF_8)
+        }.getOrDefault("")
+        return when {
+            head.contains("WEBVTT", ignoreCase = true) -> "vtt" to MimeTypes.TEXT_VTT
+            head.contains("[Script Info]", ignoreCase = true) -> "ass" to MimeTypes.TEXT_SSA
+            head.contains("-->") -> "srt" to MimeTypes.APPLICATION_SUBRIP
+            else -> "srt" to MimeTypes.APPLICATION_SUBRIP
+        }
+    }
+
+    private fun cleanSubtitleLabel(rawName: String, ext: String): String {
+        val base = rawName
+            .replace(Regex("[^A-Za-z0-9._()\\- ]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .removeSuffix(".$ext")
+            .take(40)
+            .ifBlank { "Custom Subtitle" }
+        return "$base (${ext.uppercase(Locale.US)})"
+    }
+
+    private fun pruneOldSubtitleCache(dir: File) {
+        val files = dir.listFiles()?.sortedByDescending { it.lastModified() } ?: return
+        files.drop(10).forEach { runCatching { it.delete() } }
+    }
+
     fun stopAndClear() {
         emitCheckpointNow()
         reconnectJob?.cancel()
         probeJob?.cancel()
         progressJob?.cancel()
+        lastLoadedUrl = null
         _exoPlayer?.stop()
         _exoPlayer?.clearMediaItems()
         iptvHttp.cancelStreamCalls()
         _state.value = PlayerUiState(aspectMode = _state.value.aspectMode)
+    }
+
+    companion object {
+        private const val MAX_SUBTITLE_BYTES = 5 * 1024 * 1024
+        private const val VOD_MAX_RETRIES = 5
+        private const val VOD_RETRY_DELAY_MS = 1_500L
     }
 
     private fun startProgressTicker() {

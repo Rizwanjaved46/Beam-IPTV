@@ -9,8 +9,12 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 private val Context.beamDataStore: DataStore<Preferences> by preferencesDataStore(name = "beam_prefs")
 
@@ -197,7 +201,7 @@ class UserPreferencesRepository(private val context: Context) {
                 ?.filter { it.isNotBlank() }
                 ?: emptyList()
         )
-    }
+    }.flowOn(Dispatchers.IO)
 
     suspend fun saveAccount(account: AccountProfile) {
         val cleanServer = account.serverUrl.trim().trimEnd('/')
@@ -222,7 +226,14 @@ class UserPreferencesRepository(private val context: Context) {
         }
     }
 
-    suspend fun migrateLegacyPlaintextCredentialsIfNeeded() {
+    suspend fun migrateLegacyPlaintextCredentialsIfNeeded() = withContext(Dispatchers.IO) {
+        val snapshot = context.beamDataStore.data.first()
+        if (snapshot[Keys.SERVER_URL] == null &&
+            snapshot[Keys.USERNAME] == null &&
+            snapshot[Keys.PASSWORD] == null
+        ) {
+            return@withContext
+        }
         context.beamDataStore.edit { prefs ->
             val legacyServer = prefs[Keys.SERVER_URL]
             val legacyUser = prefs[Keys.USERNAME]

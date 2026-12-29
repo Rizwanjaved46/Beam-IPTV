@@ -80,7 +80,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        hideSystemBars()
+        window.decorView.post {
+            if (!inPipMode && !isFinishing && !isDestroyed) {
+                hideSystemBars()
+            }
+        }
 
         setContent {
             val prefs by viewModel.preferences.collectAsStateWithLifecycle()
@@ -225,7 +229,7 @@ private fun BeamAppRoot(
             .fillMaxSize()
             .background(glass.canvas)
     ) {
-        if (prefs.auroraBackground && !isFullscreen && !isInPipMode) {
+        if (prefsLoaded && prefs.auroraBackground && !isFullscreen && !isInPipMode) {
             Image(
                 painter = painterResource(id = R.drawable.aurora_bg_blurred),
                 contentDescription = null,
@@ -247,33 +251,35 @@ private fun BeamAppRoot(
 
         val shellKey = when {
             isFullscreen || isInPipMode -> "player"
-            prefsLoaded && (!prefs.account.isConfigured || loginSyncActive) -> "login"
+            !prefsLoaded -> "boot"
+            !prefs.account.isConfigured || loginSyncActive -> "login"
             else -> "main"
         }
 
         AnimatedContent(
             targetState = shellKey,
             transitionSpec = {
-                // Keep PiP transitions instantaneous so the floating PiP window has zero flicker
-                if (isInPipMode) {
+                // Keep PiP and SurfaceView player transitions free of scale transforms to avoid SurfaceSyncGroup stalls
+                if (isInPipMode || initialState == "boot") {
                     EnterTransition.None togetherWith ExitTransition.None
                 } else if (targetState == "player") {
-                    (fadeIn(tween(260, easing = FastOutSlowInEasing)) +
-                        scaleIn(tween(340, easing = FastOutSlowInEasing), initialScale = 0.91f)) togetherWith
-                        fadeOut(tween(220, easing = FastOutSlowInEasing))
+                    fadeIn(tween(220, easing = FastOutSlowInEasing)) togetherWith
+                        fadeOut(tween(180, easing = FastOutSlowInEasing))
                 } else if (initialState == "player") {
-                    fadeIn(tween(280, easing = FastOutSlowInEasing)) togetherWith
-                        (fadeOut(tween(240, easing = FastOutSlowInEasing)) +
-                            scaleOut(tween(260, easing = FastOutSlowInEasing), targetScale = 0.93f))
+                    fadeIn(tween(220, easing = FastOutSlowInEasing)) togetherWith
+                        fadeOut(tween(180, easing = FastOutSlowInEasing))
                 } else {
-                    (fadeIn(tween(340, easing = FastOutSlowInEasing)) +
-                        scaleIn(tween(360, easing = FastOutSlowInEasing), initialScale = 0.98f)) togetherWith
-                        fadeOut(tween(220, easing = FastOutSlowInEasing))
+                    (fadeIn(tween(280, easing = FastOutSlowInEasing)) +
+                        scaleIn(tween(300, easing = FastOutSlowInEasing), initialScale = 0.985f)) togetherWith
+                        fadeOut(tween(180, easing = FastOutSlowInEasing))
                 }
             },
             label = "appShellTransition"
         ) { targetShell ->
             when (targetShell) {
+                "boot" -> {
+                    Box(modifier = Modifier.fillMaxSize().background(glass.canvas))
+                }
                 "player" -> {
                     val currentIsFav = when (playerState.currentRequest?.mediaType) {
                         com.example.data.local.MediaType.LIVE -> favLiveIds.contains(playerState.currentRequest?.contentId)

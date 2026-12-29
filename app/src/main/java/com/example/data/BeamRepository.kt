@@ -194,7 +194,7 @@ class BeamRepository(
 
     suspend fun ensureVodDetails(account: AccountProfile, vod: VodEntity): VodEntity =
         withContext(Dispatchers.IO) {
-            if (vod.detailLoaded || !account.isConfigured) return@withContext vod
+            if ((vod.detailLoaded && vod.metadataJson.isNotBlank()) || !account.isConfigured) return@withContext vod
             runCatching {
                 val enriched = api.fetchVodInfo(account, vod)
                 dao.upsertVod(enriched)
@@ -204,7 +204,7 @@ class BeamRepository(
 
     suspend fun ensureSeriesDetails(account: AccountProfile, series: SeriesEntity): SeriesEntity =
         withContext(Dispatchers.IO) {
-            if (series.detailLoaded || !account.isConfigured) return@withContext series
+            if ((series.detailLoaded && series.metadataJson.isNotBlank()) || !account.isConfigured) return@withContext series
             runCatching {
                 val (enriched, episodes) = api.fetchSeriesInfo(account, series)
                 dao.upsertSeries(enriched)

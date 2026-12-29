@@ -61,6 +61,7 @@ data class VodEntity(
     val releaseDate: String = "",
     val duration: String = "",
     val backdropUrl: String = "",
+    val metadataJson: String = "",
     val detailLoaded: Boolean = false
 )
 
@@ -81,6 +82,7 @@ data class SeriesEntity(
     val genre: String = "",
     val backdropUrl: String = "",
     val lastModified: Long = 0L,
+    val metadataJson: String = "",
     val detailLoaded: Boolean = false
 )
 
@@ -97,7 +99,8 @@ data class EpisodeEntity(
     val containerExtension: String = "mp4",
     val plot: String = "",
     val duration: String = "",
-    val stillUrl: String = ""
+    val stillUrl: String = "",
+    val metadataJson: String = ""
 )
 
 @Entity(
