@@ -139,6 +139,14 @@ fun UpdateAvailableDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = glass.textSecondary
                 )
+                release.sha256?.let { sha ->
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "SHA-256: $sha",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = glass.textPlaceholder
+                    )
+                }
                 if (release.publishedAt.isNotBlank()) {
                     Spacer(Modifier.height(2.dp))
                     Text(

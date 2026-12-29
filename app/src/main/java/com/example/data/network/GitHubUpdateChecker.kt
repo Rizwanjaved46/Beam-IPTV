@@ -15,7 +15,8 @@ data class ReleaseInfo(
     val downloadUrl: String?,
     val assetExtension: String?,
     val assetSizeMb: Double?,
-    val publishedAt: String
+    val publishedAt: String,
+    val sha256: String? = null
 ) {
     /** Strictly prefers the validated HTTPS release asset (.apk or .zip), falling back to the GitHub release page. */
     val preferredOpenUrl: String
@@ -117,7 +118,8 @@ class GitHubUpdateChecker(baseClient: OkHttpClient) {
                     downloadUrl = chosenUrl,
                     assetExtension = chosenExt,
                     assetSizeMb = chosenSizeMb,
-                    publishedAt = publishedAt
+                    publishedAt = publishedAt,
+                    sha256 = extractSha256(body)
                 )
 
                 if (isNewerVersion(tagName, currentVersionName)) {
@@ -159,12 +161,20 @@ class GitHubUpdateChecker(baseClient: OkHttpClient) {
             if (!trimmed.startsWith("https://", ignoreCase = true)) return null
             val uri = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return null
             val host = uri.host?.lowercase().orEmpty()
-            return if (host.isNotBlank() && uri.scheme.equals("https", ignoreCase = true)) {
+            // Only GitHub-owned hosts may serve update downloads/pages.
+            val allowed = host == "github.com" || host == "www.github.com" ||
+                host == "objects.githubusercontent.com" ||
+                host.endsWith(".githubusercontent.com")
+            return if (allowed && uri.scheme.equals("https", ignoreCase = true)) {
                 trimmed
             } else {
                 null
             }
         }
+
+        /** First 64-hex-char SHA-256 mentioned in the release notes, if any. */
+        fun extractSha256(releaseBody: String): String? =
+            Regex("(?i)\\b[0-9a-f]{64}\\b").find(releaseBody)?.value?.lowercase()
 
         /**
          * Compares dotted numeric version strings (e.g. "v1.2.3" vs "1.0").

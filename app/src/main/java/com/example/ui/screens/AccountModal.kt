@@ -67,12 +67,13 @@ fun AccountProfileModal(
     var profileName by remember(account.profileName) { mutableStateOf(account.profileName) }
     var serverUrl by remember(account.serverUrl) { mutableStateOf(account.serverUrl) }
     var username by remember(account.username) { mutableStateOf(account.username) }
-    var password by remember(account.password) { mutableStateOf(account.password) }
+    // Never pre-fill the saved password; blank means "unchanged".
+    var password by remember(account.username) { mutableStateOf("") }
     var selectedUa by remember(currentUserAgent) { mutableStateOf(currentUserAgent) }
     val credentialsChanged = !account.isConfigured ||
         !account.serverUrl.trimEnd('/').equals(serverUrl.trim().trimEnd('/'), ignoreCase = true) ||
         account.username != username.trim() ||
-        account.password != password.trim()
+        (password.isNotBlank() && account.password != password.trim())
 
     Box(
         modifier = Modifier
@@ -142,10 +143,21 @@ fun AccountProfileModal(
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it },
-                    label = { Text("Password") },
+                    label = { Text(if (account.isConfigured) "Password (blank = unchanged)" else "Password") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.weight(1f).testTag("account_password_input")
+                )
+            }
+
+            if (serverUrl.isNotBlank() &&
+                !serverUrl.trim().startsWith("https://", ignoreCase = true)
+            ) {
+                Text(
+                    text = "⚠ This server may use HTTP: your username and password " +
+                        "would be sent unencrypted. HTTPS is tried first when no scheme is entered.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = glass.liveRed
                 )
             }
 
