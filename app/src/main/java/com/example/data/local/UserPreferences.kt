@@ -109,11 +109,15 @@ data class BeamPreferences(
     val bufferProfile: BufferProfile = BufferProfile.BALANCED,
     val userAgentPreset: UserAgentPreset = UserAgentPreset.IPTV_SMARTERS,
     val autoRefresh7Days: Boolean = true,
-    val githubRepo: String = "",
+    val githubRepo: String = DEFAULT_GITHUB_REPO,
     val autoCheckUpdates: Boolean = true,
     val skippedUpdateTag: String = "",
     val recentSearches: List<String> = emptyList()
-)
+) {
+    companion object {
+        const val DEFAULT_GITHUB_REPO = "Rizwanjaved46/Beam-IPTV"
+    }
+}
 
 class UserPreferencesRepository(private val context: Context) {
     private object Keys {
@@ -184,7 +188,8 @@ class UserPreferencesRepository(private val context: Context) {
                 UserAgentPreset.entries.firstOrNull { it.name == name }
             } ?: UserAgentPreset.IPTV_SMARTERS,
             autoRefresh7Days = prefs[Keys.AUTO_REFRESH] ?: true,
-            githubRepo = prefs[Keys.GITHUB_REPO].orEmpty(),
+            githubRepo = prefs[Keys.GITHUB_REPO]?.takeIf { it.isNotBlank() }
+                ?: BeamPreferences.DEFAULT_GITHUB_REPO,
             autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
             skippedUpdateTag = prefs[Keys.SKIPPED_UPDATE_TAG].orEmpty(),
             recentSearches = prefs[Keys.RECENT_SEARCHES]

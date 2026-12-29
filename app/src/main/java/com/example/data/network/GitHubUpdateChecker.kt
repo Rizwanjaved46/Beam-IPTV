@@ -12,13 +12,14 @@ data class ReleaseInfo(
     val displayName: String,
     val changelog: String,
     val releasePageUrl: String,
-    val apkDownloadUrl: String?,
-    val apkSizeMb: Double?,
+    val downloadUrl: String?,
+    val assetExtension: String?,
+    val assetSizeMb: Double?,
     val publishedAt: String
 ) {
-    /** Strictly prefers the validated HTTPS APK download link, falling back to the GitHub release page. */
+    /** Strictly prefers the validated HTTPS release asset (.apk or .zip), falling back to the GitHub release page. */
     val preferredOpenUrl: String
-        get() = apkDownloadUrl ?: releasePageUrl
+        get() = downloadUrl ?: releasePageUrl
 }
 
 sealed class UpdateCheckResult {
@@ -80,32 +81,42 @@ class GitHubUpdateChecker(baseClient: OkHttpClient) {
 
                 var apkUrl: String? = null
                 var apkSizeMb: Double? = null
+                var zipUrl: String? = null
+                var zipSizeMb: Double? = null
                 val assets = json.optJSONArray("assets")
                 if (assets != null) {
                     for (i in 0 until assets.length()) {
                         val asset = assets.optJSONObject(i) ?: continue
                         val name = asset.optString("name").lowercase()
-                        if (name.endsWith(".apk")) {
-                            val candidate = sanitizeHttpsUrl(asset.optString("browser_download_url"))
-                            if (candidate != null) {
-                                apkUrl = candidate
-                                val bytes = asset.optLong("size", 0L)
-                                if (bytes > 0L) {
-                                    apkSizeMb = bytes / (1024.0 * 1024.0)
-                                }
-                                break
-                            }
+                        val candidate = sanitizeHttpsUrl(asset.optString("browser_download_url")) ?: continue
+                        val bytes = asset.optLong("size", 0L)
+                        val sizeMb = if (bytes > 0L) bytes / (1024.0 * 1024.0) else null
+                        if (name.endsWith(".apk") && apkUrl == null) {
+                            apkUrl = candidate
+                            apkSizeMb = sizeMb
+                            break
+                        } else if (name.endsWith(".zip") && zipUrl == null) {
+                            zipUrl = candidate
+                            zipSizeMb = sizeMb
                         }
                     }
                 }
+                val chosenUrl = apkUrl ?: zipUrl
+                val chosenExt = when {
+                    apkUrl != null -> "APK"
+                    zipUrl != null -> "ZIP"
+                    else -> null
+                }
+                val chosenSizeMb = if (apkUrl != null) apkSizeMb else zipSizeMb
 
                 val release = ReleaseInfo(
                     tagName = tagName,
                     displayName = releaseName,
                     changelog = body.ifBlank { "Bug fixes and performance improvements." },
                     releasePageUrl = htmlUrl,
-                    apkDownloadUrl = apkUrl,
-                    apkSizeMb = apkSizeMb,
+                    downloadUrl = chosenUrl,
+                    assetExtension = chosenExt,
+                    assetSizeMb = chosenSizeMb,
                     publishedAt = publishedAt
                 )
 

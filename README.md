@@ -1,22 +1,79 @@
-# Beam IPTV (`v1.0.0`)
+# Beam IPTV
 
-Lightweight, landscape-first native Android Xtream Codes IPTV player built with **Kotlin**, **Jetpack Compose**, **OkHttp**, and **Media3 ExoPlayer**.
+A modern, fast **Liquid Glass** IPTV player built natively for **Android phones, tablets, and Android TV**.
 
-## What's New in `v1.0.0` (Build `v1`)
-- **Immersive Auto-Hide System Bars:** Phone status bar and system navigation bars auto-hide immediately on launch, on window focus, and when exiting PiP (`BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`).
-- **Netflix-Style Player & 4s Auto-Hide:** Seek bar (`#E50914`), video title, transport buttons (`-10s`/Prev, `72.dp` Play/Pause, `+10s`/Next), and bottom actions (`Subtitles`, `Audio`, `Quality`, `PiP`, `Favorite`) auto-hide after 4 seconds of playback (tap to toggle; pauses when paused, seeking, menu open, or on error).
-- **Zero-Overlap Player Menus:** `Subtitles`, `Audio`, and `Quality` popovers open cleanly above the seek bar with click interception so taps don't bleed through to the video.
-- **Auto-Hiding Brightness & Volume Sliders:** Left **Brightness (`BRI`)** slider adjusts window brightness (restoring original brightness on exit) and right **Volume (`VOL`)** slider controls `STREAM_MUSIC`, both fading out with the player controls.
+> **Design and created by Rizwan Javed**
 
-## Key Features
-- **Strict Native IPTV Networking (`IptvHttp.kt`):** Direct OkHttp + Media3 ExoPlayer connection for both `http://` and `https://` servers using player-style User-Agents (`IPTVSmartersPro`, `XCIPTV`, `okhttp`, `VLC`, `Dalvik`), persisted across restarts, with **IPv4-first DNS** and no WebView/browser routing.
-- **Live TV:** 4-column poster grid → inline split preview player (releases previous player before opening the next channel for `max_connections: 1` accounts) → fullscreen player. Defaults to **MPEG-TS (`.ts`)**.
-- **Movies & Series:** `2:3` poster grid with rating badges and favorite hearts. Clicking opens Netflix-style detail pages (plot, cast, director, seasons & episodes).
-- **Navigation & Search:** Scrollable navigation rail (Settings pinned at bottom), vertical scrollable category sidebar with live `Search in categories`, and Favorites across Live TV, Movies, and Series.
-- **Native Android PiP:** Immersive fullscreen with `Channels ▾` dropdown (Live TV), seeking (VOD/Series), `CC`, `Audio`, `Quality` & `Aspect`, Favorite toggle, 5× auto-reconnect, and **native Android 12–15 Picture-in-Picture** (`Rational(16, 9)`, `setAutoEnterEnabled(true)`, `setSeamlessResizeEnabled(true)`). No `SYSTEM_ALERT_WINDOW` overlay permission is requested.
-- **Account Profile & Settings:** Editable Account Profile modal (Save & Refresh in place), Refresh DB tab (sequential sync + 7-day auto-refresh toggle), System/Light/Dark/AMOLED themes, 5 accent swatches, Dynamic colour, and About section with dynamic version & GitHub links.
+---
 
-## Build
-Builds automatically via GitHub Actions (`.github/workflows/build-apk.yml`, Gradle `8.10.2`, JDK `17`, `compileSdk = 35`, `targetSdk = 35`, `minSdk = 24`, `versionCode = 1.0`, `versionName = "1.0.0"`).
+## Features
 
-Developer: **Rizwan Javed** · [github.com/Rizwanjaved46](https://github.com/Rizwanjaved46)
+- **Live TV, Movies & Series (Xtream Codes)**
+  - MPEG-TS live streaming with Grid & Split View modes, favorites, and expandable inline EPG (with catch-up support where provided).
+  - Movies and Series catalogs with **latest-first sorting**, upload date filters (`24h`, `7d`, `30d`, `This Year`), and Netflix/Prime prioritization.
+  - First-time login screen with custom profile name, animated catalog sync, and personalized home greeting.
+- **Smooth, Netflix-Style Player**
+  - Borderless vertical brightness (left edge) and volume (right edge) swipe bars that auto-hide smoothly.
+  - Double-tap left/right to rewind or fast-forward ±10s with expanding ripple feedback and cumulative counter.
+  - Smart auto-recovery for Live TV and VOD across alternate stream paths, HTTP engines, container formats, and player User-Agents.
+  - Subtitles, audio track switching, video quality selection, aspect ratio modes (`Fit` / `Fill` / `Zoom`), and native **Picture-in-Picture (PiP)**.
+- **Liquid Glass UI & Android TV Ready**
+  - Pre-blurred Aurora Glass wallpaper with theme-aware Dark, Midnight Glass, AMOLED, Light, and System modes plus accent swatches.
+  - Fluid transitions across navigation rail, category sidebars, tabs, detail views, and fullscreen player.
+  - Full **Android TV Leanback** support with TV banner and **D-pad remote** navigation (including channel up/down, seek, and play/pause shortcuts).
+- **Security & Minimal Permissions**
+  - Login credentials (`serverUrl`, `username`, `password`) are encrypted locally using the hardware-backed **Android Keystore (AES-256-GCM)**.
+  - Saved preferences are excluded from Android cloud backups and device transfers.
+  - Requests only `INTERNET` and `ACCESS_NETWORK_STATE` — no storage, location, camera, microphone, or overlay permissions.
+- **Built-In GitHub Releases Updates**
+  - Automatically checks [Rizwanjaved46/Beam-IPTV Releases](https://github.com/Rizwanjaved46/Beam-IPTV/releases) on launch or manually via **Settings → Check for Updates**.
+  - Supports both `.apk` and `.zip` release assets and opens verified HTTPS GitHub links safely in your browser/system downloader.
+
+---
+
+## Installation
+
+1. Download the latest release from the [Releases page](https://github.com/Rizwanjaved46/Beam-IPTV/releases).
+2. If downloading a `.zip` file, extract it first to get the `.apk`.
+3. Install the `.apk` on your Android phone, tablet, or Android TV device.
+4. Launch **Beam IPTV**, enter your profile name and Xtream Codes server credentials, and wait for the initial catalog sync to finish.
+
+---
+
+## Requirements
+
+- **Android 7.0 (API 24)** or higher
+- Valid Xtream Codes IPTV account (Beam IPTV does **not** provide, host, or include any channels, movies, or playlists)
+
+---
+
+## Tech Stack
+
+- **Kotlin** & **Jetpack Compose** (Material Design 3)
+- **Media3 ExoPlayer** for video/audio playback
+- **OkHttp** (IPv4-first DNS, dedicated Live TV & pooled VOD clients)
+- **Room** local database for fast offline catalog browsing & EPG caching
+- **DataStore Preferences** + **Android Keystore (AES-256-GCM)**
+- **Coil** for poster & channel logo loading
+
+---
+
+## Building from Source
+
+```bash
+git clone https://github.com/Rizwanjaved46/Beam-IPTV.git
+cd Beam-IPTV
+./gradlew assembleDebug
+```
+
+---
+
+## Disclaimer
+
+Beam IPTV is strictly a media player application. It does not supply, endorse, or stream any media content. Users must provide their own legally authorized IPTV subscription or server credentials.
+
+---
+
+## Credits
+
+Design and created by **Rizwan Javed**

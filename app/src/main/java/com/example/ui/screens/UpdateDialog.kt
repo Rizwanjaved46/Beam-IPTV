@@ -106,7 +106,8 @@ fun UpdateAvailableDialog(
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         color = glass.textPrimary
                     )
-                    val sizeText = release.apkSizeMb?.let { String.format(Locale.US, " · %.1f MB APK", it) }.orEmpty()
+                    val ext = release.assetExtension ?: "APK"
+                    val sizeText = release.assetSizeMb?.let { String.format(Locale.US, " · %.1f MB %s", it, ext) }.orEmpty()
                     Text(
                         text = "${release.tagName} (installed v$currentVersion)$sizeText",
                         style = MaterialTheme.typography.labelMedium,
@@ -203,7 +204,11 @@ fun UpdateAvailableDialog(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (release.apkDownloadUrl != null) "Download APK" else "Open Release",
+                            text = when (release.assetExtension) {
+                                "APK" -> "Download APK"
+                                "ZIP" -> "Download ZIP"
+                                else -> "Open Release"
+                            },
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                             color = Color.White
                         )

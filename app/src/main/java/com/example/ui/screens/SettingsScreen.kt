@@ -289,7 +289,7 @@ fun SettingsScreen(
                     value = repoInput,
                     onValueChange = { repoInput = it },
                     label = { Text("GitHub Repository (owner/repo)") },
-                    placeholder = { Text("e.g. rizwanjaved/beam-iptv") },
+                    placeholder = { Text("Rizwanjaved46/Beam-IPTV") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("settings_github_repo_input")
                 )
