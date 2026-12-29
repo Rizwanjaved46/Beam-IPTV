@@ -17,6 +17,6 @@ Lightweight, landscape-first native Android Xtream Codes IPTV player built with 
 - **Account Profile & Settings:** Editable Account Profile modal (Save & Refresh in place), Refresh DB tab (sequential sync + 7-day auto-refresh toggle), System/Light/Dark/AMOLED themes, 5 accent swatches, Dynamic colour, and About section with dynamic version & GitHub links.
 
 ## Build
-Builds automatically via GitHub Actions (`.github/workflows/build-apk.yml`, Gradle `8.10.2`, JDK `17`, `compileSdk = 35`, `targetSdk = 35`, `minSdk = 24`, `versionCode = 23`, `versionName = "1.0.23"`).
+Builds automatically via GitHub Actions (`.github/workflows/build-apk.yml`, Gradle `8.10.2`, JDK `17`, `compileSdk = 35`, `targetSdk = 35`, `minSdk = 24`, `versionCode = 1.0`, `versionName = "1.0.0"`).
 
 Developer: **Rizwan Javed** · [github.com/Rizwanjaved46](https://github.com/Rizwanjaved46)
