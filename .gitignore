@@ -21,3 +21,6 @@ debug.keystore
 keystore.properties
 /public/assets/aistudio/
 .android-preview/
+.idea/
+gradle/gradle-daemon-jvm.properties
+**/build/
