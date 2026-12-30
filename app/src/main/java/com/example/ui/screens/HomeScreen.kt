@@ -21,9 +21,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.LiveTv
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -86,7 +86,7 @@ fun HomeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(152.dp)
-                    .glassPanel(cornerRadius = 18.dp, strongBorder = true)
+                    .glassPanel(cornerRadius = 16.dp, strongBorder = true)
             ) {
                 AsyncImage(
                     model = R.drawable.img_midnight_backdrop_1798477677351,
@@ -135,9 +135,9 @@ fun HomeScreen(
                             modifier = Modifier
                                 .testTag("home_primary_cta")
                                 .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(18.dp))
+                                .clip(RoundedCornerShape(16.dp))
                                 .background(glass.accent)
-                                .tvClickable(shape = RoundedCornerShape(18.dp), focusedScale = 1.04f) {
+                                .tvClickable(shape = RoundedCornerShape(16.dp), focusedScale = 1.04f) {
                                     if (account.isConfigured) onOpenLiveTv() else onOpenAccountModal()
                                 }
                                 .padding(horizontal = 16.dp, vertical = 9.dp)
@@ -147,7 +147,7 @@ fun HomeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Icon(
-                                    imageVector = if (account.isConfigured) Icons.Filled.PlayArrow else Icons.Filled.LiveTv,
+                                    imageVector = if (account.isConfigured) Icons.Rounded.PlayArrow else Icons.Rounded.LiveTv,
                                     contentDescription = null,
                                     tint = Color.White,
                                     modifier = Modifier.size(16.dp)
@@ -248,8 +248,8 @@ private fun ContinueWatchingCard(
         modifier = Modifier
             .testTag("continue_card_${item.contentId}")
             .width(196.dp)
-            .glassPanel(cornerRadius = 14.dp)
-            .tvClickable(shape = RoundedCornerShape(14.dp), focusedScale = 1.03f, onClick = onClick)
+            .glassPanel(cornerRadius = 16.dp)
+            .tvClickable(shape = RoundedCornerShape(16.dp), focusedScale = 1.03f, onClick = onClick)
             .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -257,7 +257,7 @@ private fun ContinueWatchingCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .background(Color.Black.copy(alpha = 0.5f))
         ) {
             if (item.posterUrl.isNotBlank()) {
@@ -273,7 +273,7 @@ private fun ContinueWatchingCard(
                 modifier = Modifier.align(Alignment.TopEnd).minimumInteractiveComponentSize()
             ) {
                 Icon(
-                    imageVector = Icons.Filled.Close,
+                    imageVector = Icons.Rounded.Close,
                     contentDescription = "Remove from Continue Watching",
                     tint = Color.White,
                     modifier = Modifier.size(16.dp)
@@ -283,12 +283,12 @@ private fun ContinueWatchingCard(
                 modifier = Modifier
                     .align(Alignment.Center)
                     .size(34.dp)
-                    .clip(RoundedCornerShape(17.dp))
+                    .clip(RoundedCornerShape(50))
                     .background(glass.accent.copy(alpha = 0.9f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Filled.PlayArrow,
+                    imageVector = Icons.Rounded.PlayArrow,
                     contentDescription = "Resume",
                     tint = Color.White,
                     modifier = Modifier.size(20.dp)
@@ -322,8 +322,8 @@ private fun RecentLiveCard(item: WatchProgressEntity, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .width(204.dp)
-            .glassPanel(cornerRadius = 14.dp)
-            .tvClickable(shape = RoundedCornerShape(14.dp), focusedScale = 1.03f, onClick = onClick)
+            .glassPanel(cornerRadius = 16.dp)
+            .tvClickable(shape = RoundedCornerShape(16.dp), focusedScale = 1.03f, onClick = onClick)
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -331,7 +331,7 @@ private fun RecentLiveCard(item: WatchProgressEntity, onClick: () -> Unit) {
         Box(
             modifier = Modifier
                 .size(44.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .background(Color.Black.copy(alpha = 0.45f)),
             contentAlignment = Alignment.Center
         ) {
@@ -343,7 +343,7 @@ private fun RecentLiveCard(item: WatchProgressEntity, onClick: () -> Unit) {
                     modifier = Modifier.fillMaxSize().padding(4.dp)
                 )
             } else {
-                Icon(Icons.Filled.LiveTv, null, tint = glass.linkCyan, modifier = Modifier.size(20.dp))
+                Icon(Icons.Rounded.LiveTv, null, tint = glass.linkCyan, modifier = Modifier.size(20.dp))
             }
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -365,8 +365,8 @@ private fun FavoriteChannelShelfCard(channel: LiveChannelEntity, onClick: () -> 
     Column(
         modifier = Modifier
             .width(156.dp)
-            .glassPanel(cornerRadius = 14.dp)
-            .tvClickable(shape = RoundedCornerShape(14.dp), focusedScale = 1.04f, onClick = onClick)
+            .glassPanel(cornerRadius = 16.dp)
+            .tvClickable(shape = RoundedCornerShape(16.dp), focusedScale = 1.04f, onClick = onClick)
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {

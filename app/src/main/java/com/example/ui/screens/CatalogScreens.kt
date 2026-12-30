@@ -39,16 +39,15 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.VideoLibrary
-import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -154,7 +153,7 @@ fun MoviesScreen(
                     if (items.isEmpty()) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Icon(Icons.Filled.Movie, null, tint = glass.linkCyan, modifier = Modifier.size(36.dp))
+                                Icon(Icons.Rounded.Movie, null, tint = glass.linkCyan, modifier = Modifier.size(36.dp))
                                 Text(
                                     text = if (dateFilter != UploadDateFilter.ALL_DATES) {
                                         "No movies uploaded in the last ${dateFilter.label.lowercase(Locale.US)}"
@@ -274,7 +273,7 @@ fun SeriesScreen(
                     if (items.isEmpty()) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Icon(Icons.Filled.VideoLibrary, null, tint = glass.linkCyan, modifier = Modifier.size(36.dp))
+                                Icon(Icons.Rounded.VideoLibrary, null, tint = glass.linkCyan, modifier = Modifier.size(36.dp))
                                 Text(
                                     text = if (dateFilter != UploadDateFilter.ALL_DATES) {
                                         "No series updated in the last ${dateFilter.label.lowercase(Locale.US)}"
@@ -354,7 +353,7 @@ fun FavoritesScreen(
     if (isEmpty) {
         Box(modifier = modifier.fillMaxSize().glassPanel(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Filled.Star, null, tint = glass.linkCyan, modifier = Modifier.size(40.dp))
+                Icon(Icons.Rounded.Star, null, tint = glass.linkCyan, modifier = Modifier.size(40.dp))
                 Text("No favorites yet", style = MaterialTheme.typography.titleMedium, color = glass.textPrimary)
                 Text(
                     text = "Tap the heart icon on any channel, movie, or series to pin it here.",
@@ -395,7 +394,7 @@ fun FavoritesScreen(
                                 modifier = Modifier.weight(1f)
                             )
                             IconButton(onClick = { onToggleLiveFav(ch) }) {
-                                Icon(Icons.Filled.Favorite, stringResource(R.string.cd_favorite), tint = glass.liveRed, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Rounded.Favorite, stringResource(R.string.cd_favorite), tint = glass.liveRed, modifier = Modifier.size(16.dp))
                             }
                         }
                     }
@@ -527,14 +526,14 @@ private fun FilterPill(
         modifier = Modifier
             .minimumInteractiveComponentSize()
             .height(28.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(if (selected) accentColor else glass.searchFill)
             .border(
                 1.dp,
                 if (selected) accentColor else glass.borderSubtle,
-                RoundedCornerShape(14.dp)
+                RoundedCornerShape(16.dp)
             )
-            .tvClickable(shape = RoundedCornerShape(14.dp), focusedScale = 1.05f, onClick = onClick)
+            .tvClickable(shape = RoundedCornerShape(16.dp), focusedScale = 1.05f, onClick = onClick)
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -591,10 +590,10 @@ private fun PillChip(label: String, selected: Boolean, onClick: () -> Unit) {
         modifier = Modifier
             .minimumInteractiveComponentSize()
             .height(34.dp)
-            .clip(RoundedCornerShape(17.dp))
+            .clip(RoundedCornerShape(50))
             .background(if (selected) glass.accent else glass.panelSurface)
-            .border(1.dp, if (selected) glass.accent else glass.borderSubtle, RoundedCornerShape(17.dp))
-            .tvClickable(shape = RoundedCornerShape(17.dp), focusedScale = 1.05f, onClick = onClick)
+            .border(0.5.dp, if (selected) glass.accent else glass.borderSubtle, RoundedCornerShape(50))
+            .tvClickable(shape = RoundedCornerShape(50), focusedScale = 1.05f, onClick = onClick)
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -626,7 +625,7 @@ private fun PosterCard(
             .testTag(testTag)
             .clip(RoundedCornerShape(12.dp))
             .background(glass.searchFill)
-            .border(1.dp, glass.borderSubtle, RoundedCornerShape(12.dp))
+            .border(0.5.dp, glass.borderSubtle, RoundedCornerShape(12.dp))
             .tvClickable(shape = RoundedCornerShape(12.dp), focusedScale = 1.04f, onClick = onClick)
     ) {
         Box(
@@ -649,7 +648,7 @@ private fun PosterCard(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(6.dp)
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .background(Color.Black.copy(alpha = 0.72f))
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
@@ -665,9 +664,9 @@ private fun PosterCard(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(6.dp)
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .background(Color(0xB808142C))
-                        .border(0.5.dp, glass.linkCyan.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                        .border(0.5.dp, glass.linkCyan.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text(
@@ -682,10 +681,10 @@ private fun PosterCard(
                 modifier = Modifier.align(Alignment.TopEnd).minimumInteractiveComponentSize()
             ) {
                 Icon(
-                    imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                    imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     contentDescription = stringResource(R.string.cd_favorite),
                     tint = if (isFavorite) glass.liveRed else Color.White,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
@@ -731,7 +730,7 @@ private fun VodDetailView(
     }
     val isLoadingMeta = !vod.detailLoaded || vod.metadataJson.isBlank()
 
-    Box(modifier = modifier.fillMaxSize().glassPanel(cornerRadius = 18.dp, strongBorder = true)) {
+    Box(modifier = modifier.fillMaxSize().glassPanel(cornerRadius = 16.dp, strongBorder = true)) {
         if (vod.backdropUrl.isNotBlank() || vod.streamIcon.isNotBlank()) {
             AsyncImage(
                 model = vod.backdropUrl.ifBlank { vod.streamIcon },
@@ -761,7 +760,7 @@ private fun VodDetailView(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = glass.textPrimary)
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = glass.textPrimary)
                         }
                         Text(
                             vod.name,
@@ -802,19 +801,19 @@ private fun VodDetailView(
                             modifier = Modifier
                                 .testTag("vod_detail_play_button")
                                 .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(20.dp))
+                                .clip(RoundedCornerShape(24.dp))
                                 .background(glass.accent)
-                                .tvClickable(shape = RoundedCornerShape(20.dp), focusedScale = 1.05f, onClick = onPlay)
+                                .tvClickable(shape = RoundedCornerShape(24.dp), focusedScale = 1.05f, onClick = onPlay)
                                 .padding(horizontal = 22.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(20.dp))
                             Text("Play / Resume", style = MaterialTheme.typography.labelLarge, color = Color.White)
                         }
                         IconButton(onClick = onToggleFavorite) {
                             Icon(
-                                imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                 contentDescription = stringResource(R.string.cd_favorite),
                                 tint = if (isFavorite) glass.liveRed else glass.textPrimary
                             )
@@ -866,7 +865,7 @@ private fun SeriesDetailView(
     val isLoadingMeta = !series.detailLoaded || series.metadataJson.isBlank()
 
     Row(
-        modifier = modifier.fillMaxSize().glassPanel(cornerRadius = 18.dp, strongBorder = true).padding(12.dp),
+        modifier = modifier.fillMaxSize().glassPanel(cornerRadius = 16.dp, strongBorder = true).padding(12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         LazyColumn(
@@ -878,7 +877,7 @@ private fun SeriesDetailView(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = glass.textPrimary)
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = glass.textPrimary)
                         }
                         Text(
                             series.name,
@@ -890,7 +889,7 @@ private fun SeriesDetailView(
                         )
                         IconButton(onClick = onToggleFavorite) {
                             Icon(
-                                if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                 stringResource(R.string.cd_favorite),
                                 tint = if (isFavorite) glass.liveRed else glass.textPrimary
                             )
@@ -975,7 +974,7 @@ private fun SeriesDetailView(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .background(glass.searchFill)
-                            .border(1.dp, glass.borderSubtle, RoundedCornerShape(12.dp))
+                            .border(0.5.dp, glass.borderSubtle, RoundedCornerShape(12.dp))
                     ) {
                         Row(
                             modifier = Modifier
@@ -989,11 +988,11 @@ private fun SeriesDetailView(
                             Box(
                                 modifier = Modifier
                                     .size(34.dp)
-                                    .clip(RoundedCornerShape(17.dp))
+                                    .clip(RoundedCornerShape(50))
                                     .background(glass.accent),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Filled.PlayArrow, "Play episode", tint = Color.White, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.PlayArrow, "Play episode", tint = Color.White, modifier = Modifier.size(20.dp))
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -1019,7 +1018,7 @@ private fun SeriesDetailView(
                                     modifier = Modifier.testTag("episode_info_${ep.episodeId}")
                                 ) {
                                     Icon(
-                                        imageVector = if (isExpanded) Icons.Filled.Info else Icons.Outlined.Info,
+                                        imageVector = if (isExpanded) Icons.Rounded.Info else Icons.Rounded.Info,
                                         contentDescription = "Episode details",
                                         tint = if (isExpanded) glass.linkCyan else glass.textSecondary,
                                         modifier = Modifier.size(20.dp)
@@ -1063,9 +1062,9 @@ private fun SpecBadgeChip(label: String) {
     val glass = LocalBeamGlass.current
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(glass.linkCyan.copy(alpha = 0.14f))
-            .border(0.8.dp, glass.linkCyan.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+            .border(0.8.dp, glass.linkCyan.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
             .padding(horizontal = 8.dp, vertical = 3.dp)
     ) {
         Text(
@@ -1124,8 +1123,8 @@ private fun MetadataSection(
         modifier = Modifier
             .testTag("provider_metadata_section")
             .fillMaxWidth()
-            .glassPanel(cornerRadius = if (compact) 10.dp else 14.dp)
-            .padding(if (compact) 10.dp else 14.dp),
+            .glassPanel(cornerRadius = if (compact) 12.dp else 16.dp)
+            .padding(if (compact) 12.dp else 16.dp),
         verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp)
     ) {
         Row(
@@ -1215,10 +1214,10 @@ private fun MetadataSection(
                                 )
                                 if (isUrl) {
                                     Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                                         contentDescription = "Open link",
                                         tint = glass.linkCyan,
-                                        modifier = Modifier.size(14.dp)
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 }
                             }

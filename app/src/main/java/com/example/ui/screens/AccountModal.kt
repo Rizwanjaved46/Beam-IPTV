@@ -21,9 +21,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Logout
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -87,9 +87,9 @@ fun AccountProfileModal(
             modifier = Modifier
                 .widthIn(max = 520.dp)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(24.dp))
                 .background(glass.canvas.copy(alpha = 0.96f))
-                .border(1.dp, glass.borderStrong, RoundedCornerShape(20.dp))
+                .border(0.5.dp, glass.borderStrong, RoundedCornerShape(24.dp))
                 .clickable(enabled = false) {}
                 .verticalScroll(rememberScrollState())
                 .padding(18.dp),
@@ -113,7 +113,7 @@ fun AccountProfileModal(
                     )
                 }
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Filled.Close, stringResource(R.string.cd_close), tint = glass.textPrimary)
+                    Icon(Icons.Rounded.Close, stringResource(R.string.cd_close), tint = glass.textPrimary)
                 }
             }
 
@@ -173,9 +173,9 @@ fun AccountProfileModal(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .height(34.dp)
-                            .clip(RoundedCornerShape(17.dp))
+                            .clip(RoundedCornerShape(50))
                             .background(if (selected) glass.accent else glass.searchFill)
-                            .border(1.dp, if (selected) glass.accent else glass.borderSubtle, RoundedCornerShape(17.dp))
+                            .border(0.5.dp, if (selected) glass.accent else glass.borderSubtle, RoundedCornerShape(50))
                             .clickable { selectedUa = preset }
                             .padding(horizontal = 12.dp),
                         contentAlignment = Alignment.Center
@@ -210,13 +210,13 @@ fun AccountProfileModal(
                             .testTag("account_logout_button")
                             .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(16.dp))
-                            .border(1.dp, glass.liveRed.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
+                            .border(0.5.dp, glass.liveRed.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
                             .clickable(onClick = onLogout)
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(Icons.Filled.Logout, null, tint = glass.liveRed, modifier = Modifier.size(16.dp))
+                        Icon(Icons.AutoMirrored.Rounded.Logout, null, tint = glass.liveRed, modifier = Modifier.size(16.dp))
                         Text("Sign Out", style = MaterialTheme.typography.labelMedium, color = glass.liveRed)
                     }
                 } else {
@@ -227,7 +227,7 @@ fun AccountProfileModal(
                     modifier = Modifier
                         .testTag("account_save_refresh_button")
                         .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(24.dp))
                         .background(glass.accent)
                         .clickable(enabled = !saving) {
                             onSaveAndRefresh(profileName, serverUrl, username, password, selectedUa)
@@ -243,7 +243,7 @@ fun AccountProfileModal(
                             modifier = Modifier.size(16.dp)
                         )
                     } else {
-                        Icon(Icons.Filled.Refresh, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.Refresh, null, tint = Color.White, modifier = Modifier.size(16.dp))
                     }
                     Text(
                         text = when {

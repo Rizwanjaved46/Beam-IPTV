@@ -1,3 +1,5 @@
+@file:OptIn(UnstableApi::class)
+
 package com.example.player
 
 import android.content.Context
@@ -279,6 +281,10 @@ class StreamPlayerController(
             .setSeekParameters(SeekParameters.CLOSEST_SYNC)
             .build()
             .apply {
+                // Network streams: hold CPU/Wi-Fi wake locks only while
+                // playing, so buffering/PiP/screen-off audio don't stall.
+                // Requires WAKE_LOCK (normal permission) in the manifest.
+                setWakeMode(C.WAKE_MODE_NETWORK)
                 addListener(playerListener)
             }
     }
