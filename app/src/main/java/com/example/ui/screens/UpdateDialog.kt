@@ -76,7 +76,7 @@ fun UpdateAvailableDialog(
                     ),
                     cardShape
                 )
-                .border(1.dp, glass.borderStrong, cardShape)
+                .border(0.5.dp, glass.borderStrong, cardShape)
                 .clickable(enabled = false) {}
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -88,9 +88,9 @@ fun UpdateAvailableDialog(
                 Box(
                     modifier = Modifier
                         .size(44.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .background(glass.accent.copy(alpha = 0.2f))
-                        .border(1.dp, glass.linkCyan.copy(alpha = 0.5f), RoundedCornerShape(14.dp)),
+                        .border(0.5.dp, glass.linkCyan.copy(alpha = 0.5f), RoundedCornerShape(16.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -120,9 +120,9 @@ fun UpdateAvailableDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 52.dp, max = 160.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .background(glass.searchFill)
-                    .border(1.dp, glass.borderSubtle, RoundedCornerShape(14.dp))
+                    .border(0.5.dp, glass.borderSubtle, RoundedCornerShape(16.dp))
                     .verticalScroll(rememberScrollState())
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -185,10 +185,10 @@ fun UpdateAvailableDialog(
                         modifier = Modifier
                             .testTag("update_later_button")
                             .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(16.dp))
                             .background(glass.searchFill)
-                            .border(1.dp, glass.borderStrong, RoundedCornerShape(18.dp))
-                            .tvClickable(shape = RoundedCornerShape(18.dp), focusedScale = 1.04f, onClick = onDismiss)
+                            .border(0.5.dp, glass.borderStrong, RoundedCornerShape(16.dp))
+                            .tvClickable(shape = RoundedCornerShape(16.dp), focusedScale = 1.04f, onClick = onDismiss)
                             .padding(horizontal = 14.dp, vertical = 9.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -203,9 +203,9 @@ fun UpdateAvailableDialog(
                         modifier = Modifier
                             .testTag("update_download_button")
                             .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(16.dp))
                             .background(glass.accent)
-                            .tvClickable(shape = RoundedCornerShape(18.dp), focusedScale = 1.05f) {
+                            .tvClickable(shape = RoundedCornerShape(16.dp), focusedScale = 1.05f) {
                                 onDownload(release.preferredOpenUrl)
                             }
                             .padding(horizontal = 16.dp, vertical = 9.dp),

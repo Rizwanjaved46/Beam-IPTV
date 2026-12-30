@@ -22,11 +22,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -46,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -65,7 +66,6 @@ import com.example.ui.theme.LocalBeamGlass
 import com.example.ui.theme.accentColorFor
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 @Composable
 fun SettingsScreen(
@@ -94,7 +94,7 @@ fun SettingsScreen(
     BackHandler(onBack = onBack)
     val glass = LocalBeamGlass.current
     val lastSyncedLabel = if (prefs.account.lastSyncedMs > 0L) {
-        SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()).format(Date(prefs.account.lastSyncedMs))
+        SimpleDateFormat("dd MMM yyyy, HH:mm", LocalLocale.current.platformLocale).format(Date(prefs.account.lastSyncedMs))
     } else "Never synced"
 
     LazyColumn(
@@ -108,7 +108,7 @@ fun SettingsScreen(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = glass.textPrimary)
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = glass.textPrimary)
                 }
                 Text("Settings & Database Sync", style = MaterialTheme.typography.headlineMedium, color = glass.textPrimary)
             }
@@ -116,7 +116,7 @@ fun SettingsScreen(
 
         // Refresh DB & Account section
         item {
-            SettingsSectionCard(title = "Account & Refresh DB", icon = Icons.Filled.Refresh) {
+            SettingsSectionCard(title = "Account & Refresh DB", icon = Icons.Rounded.Refresh) {
                 Text(
                     text = if (prefs.account.isConfigured) {
                         if (prefs.account.profileName.isNotBlank()) {
@@ -175,7 +175,7 @@ fun SettingsScreen(
 
         // Playback & Buffering Reliability
         item {
-            SettingsSectionCard(title = "Playback & Buffering Controls", icon = Icons.Filled.Speed) {
+            SettingsSectionCard(title = "Playback & Buffering Controls", icon = Icons.Rounded.Speed) {
                 Text("Buffer Profile", style = MaterialTheme.typography.labelLarge, color = glass.textPrimary)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(BufferProfile.entries) { profile ->
@@ -218,7 +218,7 @@ fun SettingsScreen(
 
         // Appearance & Layout
         item {
-            SettingsSectionCard(title = "Appearance & Layout", icon = Icons.Filled.Palette) {
+            SettingsSectionCard(title = "Appearance & Layout", icon = Icons.Rounded.Palette) {
                 Text("Theme", style = MaterialTheme.typography.labelLarge, color = glass.textPrimary)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(ThemeMode.entries) { mode ->
@@ -340,7 +340,7 @@ fun SettingsScreen(
 
         // About
         item {
-            SettingsSectionCard(title = "About Beam IPTV", icon = Icons.Filled.Info) {
+            SettingsSectionCard(title = "About Beam IPTV", icon = Icons.Rounded.Info) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -352,7 +352,7 @@ fun SettingsScreen(
                         modifier = Modifier
                             .size(44.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .border(1.dp, glass.borderStrong, RoundedCornerShape(12.dp))
+                            .border(0.5.dp, glass.borderStrong, RoundedCornerShape(12.dp))
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
@@ -392,7 +392,7 @@ private fun SettingsSectionCard(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(icon, null, tint = glass.linkCyan, modifier = Modifier.size(18.dp))
+            Icon(icon, null, tint = glass.linkCyan, modifier = Modifier.size(20.dp))
             Text(title, style = MaterialTheme.typography.titleMedium, color = glass.textPrimary)
         }
         content()
@@ -427,9 +427,9 @@ private fun SelectPill(label: String, selected: Boolean, onClick: () -> Unit) {
         modifier = Modifier
             .minimumInteractiveComponentSize()
             .height(34.dp)
-            .clip(RoundedCornerShape(17.dp))
+            .clip(RoundedCornerShape(50))
             .background(if (selected) glass.accent else glass.searchFill)
-            .border(1.dp, if (selected) glass.accent else glass.borderSubtle, RoundedCornerShape(17.dp))
+            .border(0.5.dp, if (selected) glass.accent else glass.borderSubtle, RoundedCornerShape(50))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center
@@ -454,9 +454,9 @@ private fun ActionPill(
         modifier = Modifier
             .testTag(testTag)
             .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(if (primary) glass.accent else glass.searchFill)
-            .border(1.dp, if (primary) glass.accent else glass.borderStrong, RoundedCornerShape(18.dp))
+            .border(0.5.dp, if (primary) glass.accent else glass.borderStrong, RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center

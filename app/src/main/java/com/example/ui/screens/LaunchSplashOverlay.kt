@@ -241,11 +241,11 @@ fun LaunchSplashOverlay(
                         }
                         .shadow(
                             elevation = 28.dp,
-                            shape = RoundedCornerShape(28.dp),
+                            shape = RoundedCornerShape(32.dp),
                             ambientColor = cyanGlow.copy(alpha = 0.55f),
                             spotColor = violetGlow.copy(alpha = 0.55f)
                         )
-                        .clip(RoundedCornerShape(28.dp))
+                        .clip(RoundedCornerShape(32.dp))
                         .border(
                             width = 1.2.dp,
                             brush = Brush.linearGradient(
@@ -255,7 +255,7 @@ fun LaunchSplashOverlay(
                                     violetGlow.copy(alpha = 0.45f)
                                 )
                             ),
-                            shape = RoundedCornerShape(28.dp)
+                            shape = RoundedCornerShape(32.dp)
                         )
                         .drawWithContent {
                             drawContent()
@@ -321,7 +321,7 @@ fun LaunchSplashOverlay(
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 22.dp)
                     .graphicsLayer { alpha = creditAlpha.value }
-                    .clip(RoundedCornerShape(20.dp))
+                    .clip(RoundedCornerShape(24.dp))
                     .background(Color.White.copy(alpha = 0.08f))
                     .border(
                         width = 0.8.dp,
@@ -331,7 +331,7 @@ fun LaunchSplashOverlay(
                                 violetGlow.copy(alpha = 0.40f)
                             )
                         ),
-                        shape = RoundedCornerShape(20.dp)
+                        shape = RoundedCornerShape(24.dp)
                     )
                     .padding(horizontal = 16.dp, vertical = 6.dp)
             ) {

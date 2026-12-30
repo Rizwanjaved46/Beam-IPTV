@@ -1,13 +1,12 @@
 package com.example.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.view.WindowManager
+
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -45,9 +45,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
@@ -57,10 +59,13 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -68,10 +73,58 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.local.AccountProfile
+import com.example.ui.theme.BeamTokens
 import com.example.ui.theme.LocalBeamGlass
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+/**
+ * Keeps the screen on while [keepOn] is true (video playing/buffering) and
+ * clears FLAG_KEEP_SCREEN_ON as soon as it turns false or the caller leaves
+ * composition, so catalogs/settings/login still time out normally.
+ */
+@Composable
+fun KeepScreenOnEffect(keepOn: Boolean) {
+    val context = LocalContext.current
+    DisposableEffect(context, keepOn) {
+        val window = context.findActivity()?.window
+        if (keepOn && window != null) {
+            // Reference-counted: fullscreen -> Live preview transitions can
+            // briefly compose both holders; the flag must survive until the
+            // last playing surface releases it.
+            KeepScreenOnHolders.acquire(window)
+            onDispose { KeepScreenOnHolders.release(window) }
+        } else {
+            onDispose { }
+        }
+    }
+}
+
+private object KeepScreenOnHolders {
+    private var holders = 0
+
+    fun acquire(window: android.view.Window) {
+        holders++
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    fun release(window: android.view.Window) {
+        holders = (holders - 1).coerceAtLeast(0)
+        if (holders == 0) {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+}
+
+private fun Context.findActivity(): Activity? {
+    var ctx: Context? = this
+    while (ctx is ContextWrapper) {
+        if (ctx is Activity) return ctx
+        ctx = ctx.baseContext
+    }
+    return null
+}
 
 enum class BeamTab(
     val label: String,
@@ -87,7 +140,7 @@ enum class BeamTab(
 
 @Composable
 fun Modifier.glassPanel(
-    cornerRadius: Dp = 16.dp,
+    cornerRadius: Dp = BeamTokens.RadiusMd,
     strongBorder: Boolean = false
 ): Modifier {
     val glass = LocalBeamGlass.current
@@ -104,7 +157,7 @@ fun Modifier.glassPanel(
             shape = shape
         )
         .border(
-            width = 1.dp,
+            width = BeamTokens.Hairline,
             brush = Brush.verticalGradient(
                 colors = listOf(
                     Color.White.copy(alpha = if (strongBorder) 0.42f else 0.30f),
@@ -135,13 +188,21 @@ fun BeamNavigationRail(
     modifier: Modifier = Modifier
 ) {
     val glass = LocalBeamGlass.current
-    val shape = RoundedCornerShape(26.dp)
+    val shape = RoundedCornerShape(24.dp)
 
+    // Batch 6.1: ONE spring drives width; labels derive alpha/offset from the
+    // same fraction. Previously width tween + label expandHorizontally +
+    // instant Arrangement/padding swaps fought each other (icon jump, label
+    // squeeze/ellipsis mid-flight).
     val railWidth by animateDpAsState(
         targetValue = if (expanded) 172.dp else 64.dp,
-        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+        animationSpec = spring(
+            dampingRatio = BeamTokens.NavSpringDamping,
+            stiffness = BeamTokens.NavSpringStiffness
+        ),
         label = "railWidth"
     )
+    val expandFraction = ((railWidth - 64.dp) / 108.dp).coerceIn(0f, 1f)
 
     val railBrush = Brush.verticalGradient(
         colors = listOf(
@@ -188,13 +249,13 @@ fun BeamNavigationRail(
                     cornerRadius = CornerRadius(24.dp.toPx(), 24.dp.toPx())
                 )
             }
-            .border(1.dp, rimBrush, shape)
+            .border(0.5.dp, rimBrush, shape)
             .padding(vertical = 4.dp, horizontal = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // Top branded logo header (tap to expand/collapse rail)
         RailBrandHeader(
-            expanded = expanded,
+            expandFraction = expandFraction,
             onClick = onToggleExpand
         )
 
@@ -220,7 +281,7 @@ fun BeamNavigationRail(
                     icon = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
                     label = tab.label,
                     selected = isSelected,
-                    expanded = expanded,
+                    expandFraction = expandFraction,
                     testTag = "rail_tab_${tab.name.lowercase()}",
                     onClick = { onSelectTab(tab) }
                 )
@@ -228,7 +289,7 @@ fun BeamNavigationRail(
         }
 
         HorizontalDivider(
-            modifier = Modifier.padding(vertical = 3.dp, horizontal = if (expanded) 8.dp else 8.dp),
+            modifier = Modifier.padding(vertical = 3.dp, horizontal = 8.dp),
             color = Color.White.copy(alpha = 0.22f)
         )
 
@@ -236,7 +297,7 @@ fun BeamNavigationRail(
             icon = Icons.Rounded.Sync,
             label = if (isSyncing) "Syncing..." else stringResource(R.string.nav_refresh_db),
             selected = false,
-            expanded = expanded,
+            expandFraction = expandFraction,
             iconTint = if (isSyncing) glass.linkCyan else glass.textPrimary,
             testTag = "rail_refresh_db_button",
             onClick = onRefreshDb
@@ -246,7 +307,7 @@ fun BeamNavigationRail(
             icon = Icons.Rounded.Tune,
             label = stringResource(R.string.nav_settings),
             selected = isSettingsActive,
-            expanded = expanded,
+            expandFraction = expandFraction,
             testTag = "rail_settings_button",
             onClick = onOpenSettings
         )
@@ -255,11 +316,12 @@ fun BeamNavigationRail(
 
 @Composable
 private fun RailBrandHeader(
-    expanded: Boolean,
+    expandFraction: Float,
     onClick: () -> Unit
 ) {
+    val expanded = expandFraction > 0.5f
     val glass = LocalBeamGlass.current
-    val pillShape = RoundedCornerShape(22.dp)
+    val pillShape = RoundedCornerShape(24.dp)
     val contentDesc = if (expanded) {
         stringResource(R.string.cd_collapse_menu)
     } else {
@@ -277,7 +339,7 @@ private fun RailBrandHeader(
                 pillShape
             )
             .border(
-                width = 1.dp,
+                width = BeamTokens.Hairline,
                 brush = Brush.linearGradient(
                     colors = listOf(
                         if (glass.isDark) Color.White.copy(alpha = 0.34f) else glass.borderStrong,
@@ -287,25 +349,27 @@ private fun RailBrandHeader(
                 shape = pillShape
             )
             .tvClickable(shape = pillShape, focusedScale = 1.03f, onClick = onClick)
-            .padding(horizontal = if (expanded) 7.dp else 0.dp),
+            // Fixed padding: logo x-position is identical collapsed/expanded,
+            // so it never jumps sideways during the spring.
+            .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(
             modifier = Modifier.fillMaxSize(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center
+            horizontalArrangement = Arrangement.Start
         ) {
             Box(
                 modifier = Modifier
                     .size(32.dp)
                     .shadow(
                         elevation = 6.dp,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(12.dp),
                         ambientColor = glass.linkCyan.copy(alpha = 0.45f),
                         spotColor = glass.accentGlow.copy(alpha = 0.45f)
                     )
-                    .clip(RoundedCornerShape(10.dp))
-                    .border(0.75.dp, Color.White.copy(alpha = 0.38f), RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(12.dp))
+                    .border(0.75.dp, Color.White.copy(alpha = 0.38f), RoundedCornerShape(12.dp))
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.beam_logo_mark),
@@ -315,14 +379,14 @@ private fun RailBrandHeader(
                 )
             }
 
-            AnimatedVisibility(
-                visible = expanded,
-                enter = fadeIn(tween(260, easing = FastOutSlowInEasing)) + expandHorizontally(tween(340, easing = FastOutSlowInEasing)),
-                exit = fadeOut(tween(180, easing = FastOutSlowInEasing)) + shrinkHorizontally(tween(280, easing = FastOutSlowInEasing))
-            ) {
-                Row(
+            // Always composed (focus/semantics stable); fades+slides with the
+            // width spring and is clipped by the pill, never squeezed.
+            Row(
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .requiredWidth(104.dp)
+                        .alpha(labelAlpha(expandFraction))
+                        .graphicsLayer { translationX = -8.dp.toPx() * (1f - expandFraction) }
+                        .clearAndSetSemantics {}
                         .padding(start = 8.dp, end = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -357,25 +421,28 @@ private fun RailBrandHeader(
                             .padding(start = 4.dp)
                             .size(16.dp)
                     )
-                }
             }
         }
     }
 }
+
+/** Labels fade in over the second half of expansion, out over the first half of collapse. */
+private fun labelAlpha(expandFraction: Float): Float =
+    ((expandFraction - 0.35f) / 0.65f).coerceIn(0f, 1f)
 
 @Composable
 private fun RailItemButton(
     icon: ImageVector,
     label: String,
     selected: Boolean,
-    expanded: Boolean,
+    expandFraction: Float,
     isHeader: Boolean = false,
     iconTint: Color? = null,
     testTag: String,
     onClick: () -> Unit
 ) {
     val glass = LocalBeamGlass.current
-    val pillShape = RoundedCornerShape(22.dp)
+    val pillShape = RoundedCornerShape(24.dp)
 
     val activeFill = Brush.verticalGradient(
         colors = listOf(
@@ -418,7 +485,7 @@ private fun RailItemButton(
                 if (selected) {
                     Modifier
                         .background(activeFill, pillShape)
-                        .border(1.dp, activeBorder, pillShape)
+                        .border(0.5.dp, activeBorder, pillShape)
                 } else {
                     Modifier
                         .background(
@@ -433,7 +500,9 @@ private fun RailItemButton(
                 }
             )
             .tvClickable(shape = pillShape, focusedScale = 1.025f, onClick = onClick)
-            .padding(horizontal = if (expanded) 10.dp else 0.dp),
+            // Fixed padding both states: icon stays at the same x (centered
+            // when collapsed) for the whole spring — no sideways jump.
+            .padding(horizontal = 10.dp),
         contentAlignment = Alignment.CenterStart
     ) {
         // Liquid-glass inner glossy highlight bar on active pill
@@ -444,7 +513,7 @@ private fun RailItemButton(
                     .height(20.dp)
                     .align(Alignment.TopCenter)
                     .padding(horizontal = 4.dp, vertical = 2.dp)
-                    .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 12.dp, bottomEnd = 12.dp))
+                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 12.dp, bottomEnd = 12.dp))
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(Color.White.copy(alpha = 0.34f), Color.Transparent)
@@ -456,7 +525,7 @@ private fun RailItemButton(
         Row(
             modifier = Modifier.fillMaxSize(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center
+            horizontalArrangement = Arrangement.Start
         ) {
             // Circular liquid-glass lens around the icon itself
             Box(
@@ -478,26 +547,30 @@ private fun RailItemButton(
                     imageVector = icon,
                     contentDescription = label,
                     tint = iconTint ?: if (selected) Color.White else glass.textPrimary.copy(alpha = 0.92f),
-                    modifier = Modifier.size(19.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
 
-            AnimatedVisibility(
-                visible = expanded,
-                enter = fadeIn(tween(260, easing = FastOutSlowInEasing)) + expandHorizontally(tween(340, easing = FastOutSlowInEasing)),
-                exit = fadeOut(tween(180, easing = FastOutSlowInEasing)) + shrinkHorizontally(tween(280, easing = FastOutSlowInEasing))
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = if (selected || isHeader) FontWeight.Bold else FontWeight.Medium
-                    ),
-                    color = if (selected) Color.White else glass.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 10.dp, end = 6.dp)
-                )
-            }
+            // Fixed-width label, clipped by the pill while collapsing:
+            // no ellipsis squeeze, no wrap, fades with the width spring.
+            // Semantics cleared — the icon already carries the label, and the
+            // node stays composed so D-pad focus survives collapse/expand.
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = if (selected || isHeader) FontWeight.Bold else FontWeight.Medium
+                ),
+                color = if (selected) Color.White else glass.textPrimary,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Clip,
+                modifier = Modifier
+                    .requiredWidth(104.dp)
+                    .alpha(labelAlpha(expandFraction))
+                    .graphicsLayer { translationX = -8.dp.toPx() * (1f - expandFraction) }
+                    .clearAndSetSemantics {}
+                    .padding(start = 10.dp, end = 6.dp)
+            )
         }
     }
 }
@@ -510,7 +583,7 @@ fun BeamTopHeaderBar(
     modifier: Modifier = Modifier
 ) {
     val glass = LocalBeamGlass.current
-    val pillShape = RoundedCornerShape(22.dp)
+    val pillShape = RoundedCornerShape(24.dp)
     val expiryText = formatAccountStatus(account)
 
     Row(
@@ -528,7 +601,7 @@ fun BeamTopHeaderBar(
                 pillShape
             )
             .border(
-                width = 1.dp,
+                width = BeamTokens.Hairline,
                 brush = Brush.verticalGradient(
                     colors = listOf(
                         Color.White.copy(alpha = 0.40f),
@@ -547,12 +620,13 @@ fun BeamTopHeaderBar(
             modifier = Modifier
                 .testTag("header_search_pill")
                 .weight(1f, fill = false)
+                .minimumInteractiveComponentSize()
                 .width(300.dp)
                 .height(34.dp)
-                .clip(RoundedCornerShape(17.dp))
+                .clip(RoundedCornerShape(50))
                 .background(glass.searchFill)
-                .border(1.dp, glass.borderSubtle, RoundedCornerShape(17.dp))
-                .tvClickable(shape = RoundedCornerShape(17.dp), focusedScale = 1.02f, onClick = onOpenSearch)
+                .border(0.5.dp, glass.borderSubtle, RoundedCornerShape(50))
+                .tvClickable(shape = RoundedCornerShape(50), focusedScale = 1.02f, onClick = onOpenSearch)
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -586,10 +660,10 @@ fun BeamTopHeaderBar(
                 modifier = Modifier
                     .testTag("header_account_status_pill")
                     .height(30.dp)
-                    .clip(RoundedCornerShape(15.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .background(statusFill)
-                    .border(1.dp, statusColor, RoundedCornerShape(15.dp))
-                    .tvClickable(shape = RoundedCornerShape(15.dp), focusedScale = 1.04f, onClick = onOpenAccount)
+                    .border(0.5.dp, statusColor, RoundedCornerShape(16.dp))
+                    .tvClickable(shape = RoundedCornerShape(16.dp), focusedScale = 1.04f, onClick = onOpenAccount)
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -621,7 +695,7 @@ fun BeamTopHeaderBar(
                         ),
                         CircleShape
                     )
-                    .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                    .border(0.5.dp, Color.White.copy(alpha = 0.45f), CircleShape)
                     .tvClickable(shape = CircleShape, focusedScale = 1.08f, onClick = onOpenAccount),
                 contentAlignment = Alignment.Center
             ) {
@@ -642,7 +716,7 @@ fun QualityBadge(tag: String, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
-            .border(1.dp, glass.badgeBorder, RoundedCornerShape(8.dp))
+            .border(0.5.dp, glass.badgeBorder, RoundedCornerShape(8.dp))
             .padding(horizontal = 6.dp, vertical = 1.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -679,7 +753,7 @@ fun CatchUpBadge(modifier: Modifier = Modifier) {
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
             .background(glass.accent.copy(alpha = 0.25f))
-            .border(1.dp, glass.linkCyan, RoundedCornerShape(8.dp))
+            .border(0.5.dp, glass.linkCyan, RoundedCornerShape(8.dp))
             .padding(horizontal = 6.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center
     ) {

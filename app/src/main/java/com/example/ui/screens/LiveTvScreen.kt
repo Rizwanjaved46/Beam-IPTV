@@ -1,17 +1,21 @@
+@file:OptIn(UnstableApi::class)
+
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,7 +31,10 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -38,15 +45,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.LiveTv
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.ViewSidebar
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.ViewSidebar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -54,6 +62,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -63,7 +72,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
@@ -73,6 +84,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.example.R
@@ -85,10 +97,12 @@ import com.example.ui.CATEGORY_ALL
 import com.example.ui.CATEGORY_FAVORITES
 import com.example.ui.LiveViewMode
 import com.example.ui.components.CatchUpBadge
+import com.example.ui.components.KeepScreenOnEffect
 import com.example.ui.components.LiveBadge
 import com.example.ui.components.QualityBadge
 import com.example.ui.components.glassPanel
 import com.example.ui.components.tvClickable
+import com.example.ui.theme.BeamTokens
 import com.example.ui.theme.LocalBeamGlass
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -122,6 +136,13 @@ fun LiveTvScreen(
     onOpenAccountModal: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // Split-view preview is real playback: keep the screen on while it plays
+    // or buffers. Grid browsing (no preview) still times out normally.
+    KeepScreenOnEffect(
+        keepOn = viewMode == LiveViewMode.SPLIT &&
+            playerState.currentRequest != null &&
+            (playerState.isPlaying || playerState.isBuffering)
+    )
     BackHandler(enabled = viewMode == LiveViewMode.SPLIT) {
         onSetViewMode(LiveViewMode.GRID)
     }
@@ -161,22 +182,17 @@ fun LiveTvScreen(
                     modifier = Modifier.fillMaxSize(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    AnimatedVisibility(
+                    AnimatedCategoriesPanel(
                         visible = canPinCategories,
-                        enter = fadeIn(tween(260, easing = FastOutSlowInEasing)) + expandHorizontally(tween(340, easing = FastOutSlowInEasing)),
-                        exit = fadeOut(tween(190, easing = FastOutSlowInEasing)) + shrinkHorizontally(tween(300, easing = FastOutSlowInEasing))
-                    ) {
-                        CategoriesSidebarPanel(
-                            categories = filteredCategories,
-                            selectedCategoryId = selectedCategoryId,
-                            categorySearch = categorySearch,
-                            totalCount = totalLiveCount,
-                            favCount = favoriteLiveCount,
-                            onSelectCategory = onSelectCategory,
-                            onSearchChange = onCategorySearchChange,
-                            modifier = Modifier.width(164.dp).fillMaxHeight()
-                        )
-                    }
+                        panelWidth = 164.dp,
+                        categories = filteredCategories,
+                        selectedCategoryId = selectedCategoryId,
+                        categorySearch = categorySearch,
+                        totalCount = totalLiveCount,
+                        favCount = favoriteLiveCount,
+                        onSelectCategory = onSelectCategory,
+                        onSearchChange = onCategorySearchChange
+                    )
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -189,9 +205,18 @@ fun LiveTvScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (!canPinCategories) {
+                            AnimatedContent(
+                                targetState = canPinCategories,
+                                transitionSpec = {
+                                    fadeIn(tween(BeamTokens.MotionStandardMs, easing = FastOutSlowInEasing)) togetherWith
+                                        fadeOut(tween(BeamTokens.MotionExitMs, easing = FastOutSlowInEasing))
+                                },
+                                label = "liveCategoryHeader"
+                            ) { pinned ->
+                            if (!pinned) {
                                 CategoryDropdownPill(
                                     label = selectedCategoryLabel,
+                                    selectedCategoryId = selectedCategoryId,
                                     categories = filteredCategories,
                                     totalCount = totalLiveCount,
                                     favCount = favoriteLiveCount,
@@ -204,14 +229,15 @@ fun LiveTvScreen(
                                     color = glass.textPrimary
                                 )
                             }
+                            }
                             Text(
                                 text = "Split view →",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = glass.linkCyan,
                                 modifier = Modifier
                                     .testTag("live_switch_split_button")
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .tvClickable(shape = RoundedCornerShape(10.dp), focusedScale = 1.04f) { onSetViewMode(LiveViewMode.SPLIT) }
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .tvClickable(shape = RoundedCornerShape(12.dp), focusedScale = 1.04f) { onSetViewMode(LiveViewMode.SPLIT) }
                                     .padding(horizontal = 8.dp, vertical = 6.dp)
                             )
                         }
@@ -241,27 +267,25 @@ fun LiveTvScreen(
                     modifier = Modifier.fillMaxSize(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    AnimatedVisibility(
+                    AnimatedCategoriesPanel(
                         visible = canPinCategories,
-                        enter = fadeIn(tween(260, easing = FastOutSlowInEasing)) + expandHorizontally(tween(340, easing = FastOutSlowInEasing)),
-                        exit = fadeOut(tween(190, easing = FastOutSlowInEasing)) + shrinkHorizontally(tween(300, easing = FastOutSlowInEasing))
-                    ) {
-                        CategoriesSidebarPanel(
-                            categories = filteredCategories,
-                            selectedCategoryId = selectedCategoryId,
-                            categorySearch = categorySearch,
-                            totalCount = totalLiveCount,
-                            favCount = favoriteLiveCount,
-                            onSelectCategory = onSelectCategory,
-                            onSearchChange = onCategorySearchChange,
-                            modifier = Modifier.width(160.dp).fillMaxHeight()
-                        )
-                    }
+                        panelWidth = 160.dp,
+                        categories = filteredCategories,
+                        selectedCategoryId = selectedCategoryId,
+                        categorySearch = categorySearch,
+                        totalCount = totalLiveCount,
+                        favCount = favoriteLiveCount,
+                        onSelectCategory = onSelectCategory,
+                        onSearchChange = onCategorySearchChange
+                    )
 
                     // Channels panel — smoothly resizes when categories sidebar expands/collapses
                     val channelsPanelWidth by animateDpAsState(
                         targetValue = if (canPinCategories) 236.dp else 292.dp,
-                        animationSpec = tween(durationMillis = 340, easing = FastOutSlowInEasing),
+                        animationSpec = spring(
+                            dampingRatio = BeamTokens.NavSpringDamping,
+                            stiffness = BeamTokens.NavSpringStiffness
+                        ),
                         label = "channelsPanelWidth"
                     )
 
@@ -296,7 +320,7 @@ fun LiveTvScreen(
                                     modifier = Modifier.testTag("live_toggle_categories_button")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Filled.ViewSidebar,
+                                        imageVector = Icons.Rounded.ViewSidebar,
                                         contentDescription = stringResource(R.string.cd_collapse_categories),
                                         tint = glass.textSecondary,
                                         modifier = Modifier.size(16.dp)
@@ -311,6 +335,7 @@ fun LiveTvScreen(
                             ) {
                                 CategoryDropdownPill(
                                     label = selectedCategoryLabel,
+                                    selectedCategoryId = selectedCategoryId,
                                     categories = filteredCategories,
                                     totalCount = totalLiveCount,
                                     favCount = favoriteLiveCount,
@@ -322,7 +347,7 @@ fun LiveTvScreen(
                                         modifier = Modifier.testTag("live_toggle_categories_button")
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Filled.ViewSidebar,
+                                            imageVector = Icons.Rounded.ViewSidebar,
                                             contentDescription = stringResource(R.string.cd_collapse_categories),
                                             tint = glass.linkCyan,
                                             modifier = Modifier.size(16.dp)
@@ -338,7 +363,7 @@ fun LiveTvScreen(
                             color = glass.linkCyan,
                             modifier = Modifier
                                 .testTag("live_back_to_grid_button")
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(12.dp))
                                 .clickable { onSetViewMode(LiveViewMode.GRID) }
                                 .padding(horizontal = 6.dp, vertical = 4.dp)
                         )
@@ -388,7 +413,7 @@ fun LiveTvScreen(
                             .weight(1f)
                             .clip(RoundedCornerShape(16.dp))
                             .background(Color.Black)
-                            .border(1.dp, glass.borderStrong, RoundedCornerShape(16.dp))
+                            .border(0.5.dp, glass.borderStrong, RoundedCornerShape(16.dp))
                             .clickable(onClick = onEnterFullscreen)
                     ) {
                         if (playerState.currentRequest != null) {
@@ -413,7 +438,7 @@ fun LiveTvScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.LiveTv,
+                                    imageVector = Icons.Rounded.LiveTv,
                                     contentDescription = null,
                                     tint = glass.textSecondary.copy(alpha = 0.6f),
                                     modifier = Modifier.size(34.dp)
@@ -441,7 +466,7 @@ fun LiveTvScreen(
                                     .padding(16.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(Color.Black.copy(alpha = 0.80f))
-                                    .border(1.dp, glass.liveRed.copy(alpha = 0.8f), RoundedCornerShape(12.dp))
+                                    .border(0.5.dp, glass.liveRed.copy(alpha = 0.8f), RoundedCornerShape(12.dp))
                                     .clickable { playerController.retry() }
                                     .padding(horizontal = 14.dp, vertical = 10.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -475,7 +500,7 @@ fun LiveTvScreen(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
                                         .background(Color.Black.copy(alpha = 0.65f))
-                                        .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
+                                        .border(0.5.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
                                         .padding(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
                                     Text(
@@ -560,6 +585,58 @@ fun LiveTvScreen(
     }
 }
 
+/**
+ * Batch 6.1: categories collapse/expand on ONE spring. Inner panel keeps its
+ * full fixed width (requiredWidth) and is clipped+alpha-faded by the animated
+ * outer width, so rows never squeeze/reflow/ellipsis mid-flight. Removed from
+ * composition only once fully collapsed, so D-pad focus is never trapped in a
+ * zero-width panel (the Row's 8dp spacing then disappears with it).
+ */
+@Composable
+private fun AnimatedCategoriesPanel(
+    visible: Boolean,
+    panelWidth: androidx.compose.ui.unit.Dp,
+    categories: List<CategoryEntity>,
+    selectedCategoryId: String,
+    categorySearch: String,
+    totalCount: Int,
+    favCount: Int,
+    onSelectCategory: (String) -> Unit,
+    onSearchChange: (String) -> Unit
+) {
+    val animatedWidth by animateDpAsState(
+        targetValue = if (visible) panelWidth else 0.dp,
+        animationSpec = spring(
+            dampingRatio = BeamTokens.NavSpringDamping,
+            stiffness = BeamTokens.NavSpringStiffness
+        ),
+        label = "categoriesPanelWidth"
+    )
+    if (visible || animatedWidth > 0.5.dp) {
+        val fraction = (animatedWidth / panelWidth).coerceIn(0f, 1f)
+        Box(
+            modifier = Modifier
+                .width(animatedWidth)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(BeamTokens.RadiusLg))
+        ) {
+            CategoriesSidebarPanel(
+                categories = categories,
+                selectedCategoryId = selectedCategoryId,
+                categorySearch = categorySearch,
+                totalCount = totalCount,
+                favCount = favCount,
+                onSelectCategory = onSelectCategory,
+                onSearchChange = onSearchChange,
+                modifier = Modifier
+                    .requiredWidth(panelWidth)
+                    .fillMaxHeight()
+                    .alpha(fraction)
+            )
+        }
+    }
+}
+
 @Composable
 private fun CategoriesSidebarPanel(
     categories: List<CategoryEntity>,
@@ -584,7 +661,7 @@ private fun CategoriesSidebarPanel(
                 .fillMaxWidth()
                 .height(34.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .border(1.dp, glass.borderSubtle, RoundedCornerShape(12.dp))
+                .border(0.5.dp, glass.borderSubtle, RoundedCornerShape(12.dp))
                 .padding(horizontal = 10.dp),
             contentAlignment = Alignment.CenterStart
         ) {
@@ -683,6 +760,7 @@ private fun CategoryRow(
 @Composable
 private fun CategoryDropdownPill(
     label: String,
+    selectedCategoryId: String,
     categories: List<CategoryEntity>,
     totalCount: Int,
     favCount: Int,
@@ -702,7 +780,7 @@ private fun CategoryDropdownPill(
                         colors = listOf(glass.linkCyan.copy(alpha = 0.45f), glass.accent)
                     )
                 )
-                .border(1.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(24.dp))
+                .border(0.5.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(24.dp))
                 .tvClickable(shape = RoundedCornerShape(24.dp), focusedScale = 1.04f) { expanded = true }
                 .padding(start = 12.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -714,43 +792,124 @@ private fun CategoryDropdownPill(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            val arrowRotation by animateFloatAsState(
+                targetValue = if (expanded) 180f else 0f,
+                animationSpec = spring(
+                    dampingRatio = BeamTokens.NavSpringDamping,
+                    stiffness = BeamTokens.NavSpringStiffness
+                ),
+                label = "categoryArrowRotation"
+            )
             Icon(
-                imageVector = Icons.Filled.ArrowDropDown,
+                imageVector = Icons.Rounded.ArrowDropDown,
                 contentDescription = stringResource(R.string.cd_choose_category),
                 tint = Color.White,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(20.dp).rotate(arrowRotation)
             )
         }
 
+        // Batch 6.1: themed fake glass (true AGSL refraction is V2). Was
+        // Material default container = near-black, ignoring the glass theme.
         DropdownMenu(
             expanded = expanded,
-            onDismissRequest = { expanded = false }
+            onDismissRequest = { expanded = false },
+            modifier = Modifier
+                .widthIn(min = 220.dp, max = 280.dp)
+                .heightIn(max = 380.dp),
+            shape = BeamTokens.ShapeMd,
+            containerColor = glass.menuSurface,
+            tonalElevation = 0.dp,
+            shadowElevation = 16.dp,
+            border = BorderStroke(BeamTokens.Hairline, glass.borderStrong)
         ) {
-            DropdownMenuItem(
-                text = { Text("ALL ($totalCount)") },
-                onClick = {
-                    expanded = false
-                    onSelectCategory(CATEGORY_ALL)
-                }
-            )
-            DropdownMenuItem(
-                text = { Text("FAVOURITES ($favCount)") },
-                onClick = {
-                    expanded = false
-                    onSelectCategory(CATEGORY_FAVORITES)
-                }
-            )
+            CategoryMenuItem(
+                name = "ALL",
+                count = totalCount,
+                selected = selectedCategoryId == CATEGORY_ALL
+            ) {
+                expanded = false
+                onSelectCategory(CATEGORY_ALL)
+            }
+            CategoryMenuItem(
+                name = "FAVOURITES",
+                count = favCount,
+                selected = selectedCategoryId == CATEGORY_FAVORITES
+            ) {
+                expanded = false
+                onSelectCategory(CATEGORY_FAVORITES)
+            }
             categories.forEach { cat ->
-                DropdownMenuItem(
-                    text = { Text("${cat.categoryName} (${cat.itemCount})") },
-                    onClick = {
-                        expanded = false
-                        onSelectCategory(cat.categoryId)
-                    }
-                )
+                CategoryMenuItem(
+                    name = cat.categoryName,
+                    count = cat.itemCount,
+                    selected = selectedCategoryId == cat.categoryId
+                ) {
+                    expanded = false
+                    onSelectCategory(cat.categoryId)
+                }
             }
         }
     }
+}
+
+@Composable
+private fun CategoryMenuItem(
+    name: String,
+    count: Int,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val glass = LocalBeamGlass.current
+    DropdownMenuItem(
+        text = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = name,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                    ),
+                    color = if (selected) glass.linkCyan else glass.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    text = count.toString(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (selected) glass.linkCyan else glass.textNumber
+                )
+            }
+        },
+        leadingIcon = if (selected) {
+            {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    tint = glass.linkCyan,
+                    modifier = Modifier.size(BeamTokens.IconMedium)
+                )
+            }
+        } else null,
+        onClick = onClick,
+        modifier = Modifier
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .heightIn(min = BeamTokens.MinTouchTarget)
+            .clip(BeamTokens.ShapeSm)
+            .background(
+                if (selected) glass.accent.copy(alpha = BeamTokens.Alpha22)
+                else Color.Transparent,
+                BeamTokens.ShapeSm
+            ),
+        colors = MenuDefaults.itemColors(
+            textColor = glass.textPrimary,
+            leadingIconColor = glass.linkCyan
+        )
+    )
 }
 
 @Composable
@@ -797,7 +956,7 @@ private fun ChannelListRow(
             modifier = Modifier.minimumInteractiveComponentSize()
         ) {
             Icon(
-                imageVector = if (favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                imageVector = if (favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                 contentDescription = stringResource(R.string.cd_favorite),
                 tint = if (favorite) glass.liveRed else if (selected) Color.White else glass.textSecondary,
                 modifier = Modifier.size(16.dp)
@@ -822,7 +981,7 @@ private fun ChannelGridCard(
             .clip(shape)
             .background(if (isSelected) glass.accent.copy(alpha = 0.25f) else glass.searchFill)
             .border(
-                width = 1.dp,
+                width = 0.5.dp,
                 color = if (isSelected) glass.accent else glass.borderSubtle,
                 shape = shape
             )
@@ -847,7 +1006,7 @@ private fun ChannelGridCard(
                 )
             } else {
                 Icon(
-                    imageVector = Icons.Filled.LiveTv,
+                    imageVector = Icons.Rounded.LiveTv,
                     contentDescription = null,
                     tint = glass.textSecondary,
                     modifier = Modifier.size(28.dp)
@@ -878,7 +1037,7 @@ private fun ChannelGridCard(
                 modifier = Modifier.minimumInteractiveComponentSize()
             ) {
                 Icon(
-                    imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                    imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     contentDescription = stringResource(R.string.cd_favorite),
                     tint = if (isFavorite) glass.liveRed else glass.textSecondary,
                     modifier = Modifier.size(16.dp)
@@ -944,10 +1103,10 @@ private fun EpgNowNextCard(
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.History,
+                            imageVector = Icons.Rounded.History,
                             contentDescription = "Watch Catch-Up",
                             tint = glass.linkCyan,
-                            modifier = Modifier.size(13.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                         Text(
                             text = "Catch-Up",
@@ -958,21 +1117,21 @@ private fun EpgNowNextCard(
                 }
                 if (channel != null) {
                     Icon(
-                        imageVector = Icons.Filled.Refresh,
+                        imageVector = Icons.Rounded.Refresh,
                         contentDescription = "Refresh channel EPG",
                         tint = glass.textSecondary,
                         modifier = Modifier
                             .size(18.dp)
-                            .clip(RoundedCornerShape(9.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .clickable { onRefreshChannelEpg(channel) }
                             .padding(2.dp)
                     )
                 }
                 Icon(
-                    imageVector = if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                    imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
                     contentDescription = if (expanded) "Collapse channel guide" else "Expand channel guide",
                     tint = glass.linkCyan,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
@@ -1065,7 +1224,7 @@ private fun EpgNowNextCard(
                         )
                         if (channel != null && prog.hasArchive) {
                             Icon(
-                                imageVector = Icons.Filled.History,
+                                imageVector = Icons.Rounded.History,
                                 contentDescription = "Catch-Up available",
                                 tint = glass.linkCyan,
                                 modifier = Modifier
@@ -1093,7 +1252,7 @@ private fun LiveEmptyPrompt(onConnect: () -> Unit) {
             modifier = Modifier.padding(24.dp)
         ) {
             Icon(
-                imageVector = Icons.Filled.LiveTv,
+                imageVector = Icons.Rounded.LiveTv,
                 contentDescription = null,
                 tint = glass.linkCyan,
                 modifier = Modifier.size(44.dp)
@@ -1113,7 +1272,7 @@ private fun LiveEmptyPrompt(onConnect: () -> Unit) {
                 modifier = Modifier
                     .testTag("empty_connect_account_button")
                     .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(20.dp))
+                    .clip(RoundedCornerShape(24.dp))
                     .background(glass.accent)
                     .clickable(onClick = onConnect)
                     .padding(horizontal = 24.dp, vertical = 12.dp)

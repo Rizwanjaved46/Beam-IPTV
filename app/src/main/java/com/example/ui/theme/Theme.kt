@@ -1,5 +1,8 @@
 package com.example.ui.theme
 
+import android.app.UiModeManager
+import android.content.Context
+import android.content.res.Configuration
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
@@ -8,6 +11,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -40,7 +44,16 @@ data class BeamGlassColors(
     val textPlaceholder: Color,
     val seekBarRed: Color,
     val isDark: Boolean
-)
+) {
+    /**
+     * Opaque-enough glass for floating menus/dialogs (Batch 6.1).
+     * panelSurface alone is too translucent over posters/video, so menus
+     * boost alpha while keeping the theme tint — never Material's default
+     * near-black surfaceContainer.
+     */
+    val menuSurface: Color
+        get() = panelSurface.copy(alpha = maxOf(panelSurface.alpha, 0.94f))
+}
 
 val LocalBeamGlass = staticCompositionLocalOf {
     BeamGlassColors(
@@ -207,6 +220,13 @@ fun BeamIptvTheme(
             surfaceVariant = glass.headerSurface,
             onSurfaceVariant = glass.textSecondary,
             outline = glass.borderSubtle,
+            surfaceDim = glass.canvas,
+            surfaceBright = glass.headerSurface,
+            surfaceContainerLowest = glass.canvas,
+            surfaceContainerLow = glass.panelSurface,
+            surfaceContainer = glass.menuSurface,
+            surfaceContainerHigh = glass.menuSurface,
+            surfaceContainerHighest = glass.headerSurface,
             error = glass.liveRed
         )
     } else {
@@ -222,14 +242,28 @@ fun BeamIptvTheme(
             surfaceVariant = glass.headerSurface,
             onSurfaceVariant = glass.textSecondary,
             outline = glass.borderSubtle,
+            surfaceDim = glass.canvas,
+            surfaceBright = glass.headerSurface,
+            surfaceContainerLowest = glass.canvas,
+            surfaceContainerLow = glass.panelSurface,
+            surfaceContainer = glass.menuSurface,
+            surfaceContainerHigh = glass.menuSurface,
+            surfaceContainerHighest = glass.headerSurface,
             error = glass.liveRed
         )
     }
 
+    // Batch 6: TV type runs well under tvOS minimums; scale up on leanback.
+    val isTelevision = remember(context) {
+        val uiMode = context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+        uiMode?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
+    }
+    val typography = if (isTelevision) scaledTypography(Typography, 1.3f) else Typography
+
     CompositionLocalProvider(LocalBeamGlass provides glass) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = Typography,
+            typography = typography,
             content = content
         )
     }

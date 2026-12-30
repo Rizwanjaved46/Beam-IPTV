@@ -1,3 +1,5 @@
+@file:OptIn(UnstableApi::class)
+
 package com.example.ui.screens
 
 import android.app.Activity
@@ -11,6 +13,7 @@ import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -34,6 +37,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -49,35 +55,35 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.VolumeDown
-import androidx.compose.material.icons.automirrored.filled.VolumeOff
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.AspectRatio
-import androidx.compose.material.icons.filled.Audiotrack
-import androidx.compose.material.icons.filled.BrightnessHigh
-import androidx.compose.material.icons.filled.BrightnessLow
-import androidx.compose.material.icons.filled.BrightnessMedium
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ClosedCaption
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.FastForward
-import androidx.compose.material.icons.filled.FastRewind
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Forward10
-import androidx.compose.material.icons.filled.HighQuality
-import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.List
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PictureInPictureAlt
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Replay10
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.Audiotrack
+import androidx.compose.material.icons.rounded.BrightnessHigh
+import androidx.compose.material.icons.rounded.BrightnessLow
+import androidx.compose.material.icons.rounded.BrightnessMedium
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ClosedCaption
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.HighQuality
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.automirrored.rounded.List
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -129,6 +135,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import com.example.R
 import com.example.data.local.LiveChannelEntity
@@ -138,6 +145,7 @@ import com.example.player.PlayerUiState
 import com.example.player.StreamPlayerController
 import com.example.player.TrackOption
 import com.example.ui.components.CatchUpBadge
+import com.example.ui.components.KeepScreenOnEffect
 import com.example.ui.components.LiveBadge
 import com.example.ui.components.QualityBadge
 import com.example.ui.components.tvClickable
@@ -169,6 +177,12 @@ fun FullscreenPlayerScreen(
     onEnterPip: () -> Unit
 ) {
     val glass = LocalBeamGlass.current
+    // Never let the screen time out mid-playback (incl. buffering/reconnect);
+    // cleared on pause/stop/exit and in PiP, where the system owns the window.
+    KeepScreenOnEffect(
+        keepOn = !isInPipMode && playerState.currentRequest != null &&
+            (playerState.isPlaying || playerState.isBuffering)
+    )
     val context = LocalContext.current
     val activity = context as? Activity
     val scope = rememberCoroutineScope()
@@ -645,7 +659,7 @@ fun FullscreenPlayerScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
-                        imageVector = if (isForward) Icons.Filled.FastForward else Icons.Filled.FastRewind,
+                        imageVector = if (isForward) Icons.Rounded.FastForward else Icons.Rounded.FastRewind,
                         contentDescription = if (isForward) "Forward $seekRippleSeconds seconds" else "Rewind $seekRippleSeconds seconds",
                         tint = Color.White.copy(alpha = (alpha + 0.18f).coerceAtMost(1f)),
                         modifier = Modifier.size(38.dp)
@@ -669,6 +683,10 @@ fun FullscreenPlayerScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    // Batch 6: keep player chrome clear of notch/pill cutout
+                    // in both landscape directions; video stays full-bleed.
+                    // Gradient below already exceeds the HIG 35% dimming rule.
+                    .windowInsetsPadding(WindowInsets.displayCutout)
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
@@ -701,7 +719,7 @@ fun FullscreenPlayerScreen(
                                 .tvClickable(shape = CircleShape, focusedScale = 1.1f, onClick = onExit),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White)
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Color.White)
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Row(
@@ -734,9 +752,9 @@ fun FullscreenPlayerScreen(
                             modifier = Modifier
                                 .testTag("player_channels_dropdown_button")
                                 .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(18.dp))
+                                .clip(RoundedCornerShape(16.dp))
                                 .background(Color.White.copy(alpha = 0.16f))
-                                .tvClickable(shape = RoundedCornerShape(18.dp), focusedScale = 1.05f) {
+                                .tvClickable(shape = RoundedCornerShape(16.dp), focusedScale = 1.05f) {
                                     activeMenu = if (activeMenu == PlayerMenuType.CHANNELS) PlayerMenuType.NONE else PlayerMenuType.CHANNELS
                                     interactionTick++
                                 }
@@ -744,7 +762,7 @@ fun FullscreenPlayerScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(Icons.Filled.List, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Icon(Icons.AutoMirrored.Rounded.List, null, tint = Color.White, modifier = Modifier.size(16.dp))
                             Text("Channels ▾", style = MaterialTheme.typography.labelLarge, color = Color.White)
                         }
                     }
@@ -769,7 +787,7 @@ fun FullscreenPlayerScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = if (isLive) Icons.Filled.SkipPrevious else Icons.Filled.Replay10,
+                                imageVector = if (isLive) Icons.Rounded.SkipPrevious else Icons.Rounded.Replay10,
                                 contentDescription = if (isLive) "Previous channel" else "Rewind 10 seconds",
                                 tint = Color.White,
                                 modifier = Modifier.size(34.dp)
@@ -791,7 +809,7 @@ fun FullscreenPlayerScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = if (playerState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                imageVector = if (playerState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 contentDescription = if (playerState.isPlaying) "Pause" else "Play",
                                 tint = Color.White,
                                 modifier = Modifier.size(40.dp)
@@ -810,7 +828,7 @@ fun FullscreenPlayerScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = if (isLive) Icons.Filled.SkipNext else Icons.Filled.Forward10,
+                                imageVector = if (isLive) Icons.Rounded.SkipNext else Icons.Rounded.Forward10,
                                 contentDescription = if (isLive) "Next channel" else "Forward 10 seconds",
                                 tint = Color.White,
                                 modifier = Modifier.size(34.dp)
@@ -972,7 +990,7 @@ fun FullscreenPlayerScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         PlayerActionButton(
-                            icon = Icons.Filled.ClosedCaption,
+                            icon = Icons.Rounded.ClosedCaption,
                             label = "Subtitles",
                             active = activeMenu == PlayerMenuType.SUBTITLES,
                             onClick = {
@@ -981,7 +999,7 @@ fun FullscreenPlayerScreen(
                             }
                         )
                         PlayerActionButton(
-                            icon = Icons.Filled.Audiotrack,
+                            icon = Icons.Rounded.Audiotrack,
                             label = "Audio",
                             active = activeMenu == PlayerMenuType.AUDIO,
                             onClick = {
@@ -990,7 +1008,7 @@ fun FullscreenPlayerScreen(
                             }
                         )
                         PlayerActionButton(
-                            icon = Icons.Filled.HighQuality,
+                            icon = Icons.Rounded.HighQuality,
                             label = "Quality",
                             active = activeMenu == PlayerMenuType.QUALITY,
                             onClick = {
@@ -999,7 +1017,7 @@ fun FullscreenPlayerScreen(
                             }
                         )
                         PlayerActionButton(
-                            icon = Icons.Filled.AspectRatio,
+                            icon = Icons.Rounded.AspectRatio,
                             label = playerState.aspectMode.label,
                             active = activeMenu == PlayerMenuType.ASPECT,
                             onClick = {
@@ -1008,13 +1026,13 @@ fun FullscreenPlayerScreen(
                             }
                         )
                         PlayerActionButton(
-                            icon = Icons.Filled.PictureInPictureAlt,
+                            icon = Icons.Rounded.PictureInPictureAlt,
                             label = "PiP",
                             active = false,
                             onClick = onEnterPip
                         )
                         PlayerActionButton(
-                            icon = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                            icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                             label = "Favorite",
                             active = isFavorite,
                             tintOverride = if (isFavorite) glass.liveRed else null,
@@ -1035,9 +1053,9 @@ fun FullscreenPlayerScreen(
                     .align(Alignment.Center)
                     .padding(horizontal = 24.dp)
                     .widthIn(max = 520.dp)
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .background(Color.Black.copy(alpha = 0.90f))
-                    .border(1.dp, glass.liveRed, RoundedCornerShape(18.dp))
+                    .border(0.5.dp, glass.liveRed, RoundedCornerShape(16.dp))
                     .clickable(enabled = false) {}
                     .padding(horizontal = 24.dp, vertical = 20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1060,14 +1078,14 @@ fun FullscreenPlayerScreen(
                         .testTag("player_retry_button")
                         .focusRequester(retryFocusRequester)
                         .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(24.dp))
                         .background(glass.seekBarRed)
-                        .tvClickable(shape = RoundedCornerShape(20.dp), focusedScale = 1.05f) { playerController.retry() }
+                        .tvClickable(shape = RoundedCornerShape(24.dp), focusedScale = 1.05f) { playerController.retry() }
                         .padding(horizontal = 22.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(Icons.Filled.Refresh, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.Refresh, null, tint = Color.White, modifier = Modifier.size(20.dp))
                     Text("Retry Stream", style = MaterialTheme.typography.labelLarge, color = Color.White)
                 }
             }
@@ -1083,9 +1101,9 @@ fun FullscreenPlayerScreen(
                 .padding(start = 26.dp)
         ) {
             val briIcon = when {
-                brightness < 0.34f -> Icons.Filled.BrightnessLow
-                brightness < 0.68f -> Icons.Filled.BrightnessMedium
-                else -> Icons.Filled.BrightnessHigh
+                brightness < 0.34f -> Icons.Rounded.BrightnessLow
+                brightness < 0.68f -> Icons.Rounded.BrightnessMedium
+                else -> Icons.Rounded.BrightnessHigh
             }
             NetflixEdgeBar(
                 contentDescription = "Brightness",
@@ -1116,9 +1134,9 @@ fun FullscreenPlayerScreen(
                 .padding(end = 26.dp)
         ) {
             val volIcon = when {
-                volume <= 0.01f -> Icons.AutoMirrored.Filled.VolumeOff
-                volume < 0.50f -> Icons.AutoMirrored.Filled.VolumeDown
-                else -> Icons.AutoMirrored.Filled.VolumeUp
+                volume <= 0.01f -> Icons.AutoMirrored.Rounded.VolumeOff
+                volume < 0.50f -> Icons.AutoMirrored.Rounded.VolumeDown
+                else -> Icons.AutoMirrored.Rounded.VolumeUp
             }
             NetflixEdgeBar(
                 contentDescription = "Volume",
@@ -1150,9 +1168,9 @@ fun FullscreenPlayerScreen(
         ) {
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Color(0xD90A1038))
-                    .border(1.dp, glass.borderStrong, RoundedCornerShape(20.dp))
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(glass.menuSurface)
+                    .border(0.5.dp, glass.borderStrong, RoundedCornerShape(24.dp))
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1163,13 +1181,13 @@ fun FullscreenPlayerScreen(
                         strokeWidth = 2.dp,
                         modifier = Modifier.size(16.dp)
                     )
-                    Text("Loading subtitle...", style = MaterialTheme.typography.labelMedium, color = Color.White)
+                    Text("Loading subtitle...", style = MaterialTheme.typography.labelMedium, color = glass.textPrimary)
                 } else {
-                    Icon(Icons.Filled.ClosedCaption, null, tint = glass.linkCyan, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.ClosedCaption, null, tint = glass.linkCyan, modifier = Modifier.size(16.dp))
                     Text(
                         text = subtitleToast.orEmpty(),
                         style = MaterialTheme.typography.labelMedium,
-                        color = Color.White,
+                        color = glass.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1314,7 +1332,7 @@ private fun PlayerActionButton(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Icon(icon, label, tint = tint, modifier = Modifier.size(18.dp))
+        Icon(icon, label, tint = tint, modifier = Modifier.size(20.dp))
         Text(label, style = MaterialTheme.typography.labelMedium, color = tint)
     }
 }
@@ -1342,8 +1360,8 @@ private fun PlayerPopoverMenu(
             .fillMaxWidth()
             .height(menuHeight)
             .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xE60A1038))
-            .border(1.dp, glass.borderStrong, RoundedCornerShape(16.dp))
+            .background(glass.menuSurface)
+            .border(0.5.dp, glass.borderStrong, RoundedCornerShape(16.dp))
             .clickable(enabled = false) {}
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -1384,7 +1402,7 @@ private fun PlayerPopoverMenu(
                         PopoverRow(
                             text = "Load Subtitle from Device (.srt / .vtt / .ass)",
                             selected = false,
-                            leadingIcon = Icons.Filled.FolderOpen,
+                            leadingIcon = Icons.Rounded.FolderOpen,
                             badgeText = "Browse",
                             modifier = Modifier
                                 .testTag("subtitle_load_file_button")
@@ -1396,7 +1414,7 @@ private fun PlayerPopoverMenu(
                         PopoverRow(
                             text = "Load Subtitle from Direct URL (.srt / .vtt / .zip)",
                             selected = false,
-                            leadingIcon = Icons.Filled.Link,
+                            leadingIcon = Icons.Rounded.Link,
                             badgeText = "URL",
                             modifier = Modifier.testTag("subtitle_load_url_button"),
                             onClick = onOpenSubtitleUrlDialog
@@ -1406,7 +1424,7 @@ private fun PlayerPopoverMenu(
                         PopoverRow(
                             text = "Search Online Subtitles (OpenSubtitles)",
                             selected = false,
-                            leadingIcon = Icons.Filled.Public,
+                            leadingIcon = Icons.Rounded.Public,
                             badgeText = "Web",
                             modifier = Modifier.testTag("subtitle_search_online_button"),
                             onClick = onSearchOnlineSubtitles
@@ -1417,7 +1435,7 @@ private fun PlayerPopoverMenu(
                             PopoverRow(
                                 text = "Custom: ${extSub.label}",
                                 selected = true,
-                                leadingIcon = Icons.Filled.Delete,
+                                leadingIcon = Icons.Rounded.Delete,
                                 badgeText = "Remove",
                                 modifier = Modifier.testTag("subtitle_remove_custom_button"),
                                 onClick = onRemoveExternalSubtitle
@@ -1490,9 +1508,9 @@ private fun PopoverRow(
         modifier = modifier
             .fillMaxWidth()
             .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(if (selected) glass.accent else glass.searchFill)
-            .tvClickable(shape = RoundedCornerShape(10.dp), focusedScale = 1.02f, onClick = onClick)
+            .tvClickable(shape = RoundedCornerShape(12.dp), focusedScale = 1.02f, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -1507,7 +1525,7 @@ private fun PopoverRow(
                     imageVector = leadingIcon,
                     contentDescription = null,
                     tint = if (selected) Color.White else glass.linkCyan,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
             Text(
@@ -1515,7 +1533,7 @@ private fun PopoverRow(
                 style = MaterialTheme.typography.bodyMedium.copy(
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                 ),
-                color = Color.White,
+                color = if (selected) Color.White else glass.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1574,9 +1592,9 @@ private fun SubtitleUrlDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth(0.76f)
-                .clip(RoundedCornerShape(20.dp))
-                .background(Color(0xF00A1038))
-                .border(1.dp, glass.borderStrong, RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(24.dp))
+                .background(glass.menuSurface)
+                .border(0.5.dp, glass.borderStrong, RoundedCornerShape(24.dp))
                 .clickable(enabled = false) {}
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1590,7 +1608,7 @@ private fun SubtitleUrlDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Filled.ClosedCaption, null, tint = glass.linkCyan, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Rounded.ClosedCaption, null, tint = glass.linkCyan, modifier = Modifier.size(20.dp))
                     Text(
                         text = "Load Subtitle from URL",
                         style = MaterialTheme.typography.titleMedium,
@@ -1604,14 +1622,14 @@ private fun SubtitleUrlDialog(
                         .tvClickable(shape = CircleShape, onClick = onDismiss),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Filled.Close, "Close", tint = Color.White)
+                    Icon(Icons.Rounded.Close, "Close", tint = glass.textPrimary)
                 }
             }
 
             Text(
                 text = "Paste a direct HTTPS/HTTP link to a .srt, .vtt, .ass, .ssa, or .zip subtitle file (max 5 MB).",
                 style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.78f)
+                color = glass.textSecondary
             )
 
             OutlinedTextField(
@@ -1621,14 +1639,14 @@ private fun SubtitleUrlDialog(
                     errorMsg = null
                 },
                 singleLine = true,
-                placeholder = { Text("https://example.com/movie.srt", color = Color.White.copy(alpha = 0.45f)) },
+                placeholder = { Text("https://example.com/movie.srt", color = glass.textPlaceholder) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { submit() }),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = glass.linkCyan,
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.35f),
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
+                    unfocusedBorderColor = glass.borderStrong,
+                    focusedTextColor = glass.textPrimary,
+                    unfocusedTextColor = glass.textPrimary,
                     cursorColor = glass.linkCyan
                 ),
                 modifier = Modifier
@@ -1654,22 +1672,22 @@ private fun SubtitleUrlDialog(
                     modifier = Modifier
                         .testTag("subtitle_url_cancel_button")
                         .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color.White.copy(alpha = 0.14f))
-                        .tvClickable(shape = RoundedCornerShape(14.dp), onClick = onDismiss)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(glass.searchFill)
+                        .tvClickable(shape = RoundedCornerShape(16.dp), onClick = onDismiss)
                         .padding(horizontal = 18.dp, vertical = 10.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("Cancel", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                    Text("Cancel", style = MaterialTheme.typography.labelLarge, color = glass.textPrimary)
                 }
 
                 Row(
                     modifier = Modifier
                         .testTag("subtitle_url_load_button")
                         .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .background(glass.accent)
-                        .tvClickable(shape = RoundedCornerShape(14.dp), enabled = !loading && urlText.isNotBlank(), onClick = submit)
+                        .tvClickable(shape = RoundedCornerShape(16.dp), enabled = !loading && urlText.isNotBlank(), onClick = submit)
                         .padding(horizontal = 18.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)

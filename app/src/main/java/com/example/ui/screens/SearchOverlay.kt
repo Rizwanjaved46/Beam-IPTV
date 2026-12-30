@@ -21,16 +21,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.LiveTv
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Tv
-import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -93,12 +94,12 @@ fun SearchOverlay(
                     .height(48.dp)
                     .clip(RoundedCornerShape(24.dp))
                     .background(glass.searchFill)
-                    .border(1.dp, glass.borderStrong, RoundedCornerShape(24.dp))
+                    .border(0.5.dp, glass.borderStrong, RoundedCornerShape(24.dp))
                     .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(Icons.Filled.Search, null, tint = glass.linkCyan, modifier = Modifier.size(20.dp))
+                Icon(Icons.Rounded.Search, null, tint = glass.linkCyan, modifier = Modifier.size(20.dp))
                 Box(modifier = Modifier.weight(1f)) {
                     if (query.isEmpty()) {
                         Text(
@@ -119,7 +120,7 @@ fun SearchOverlay(
                 IconButton(onClick = {
                     if (query.isNotEmpty()) onQueryChange("") else onClose()
                 }) {
-                    Icon(Icons.Filled.Close, stringResource(R.string.cd_close), tint = glass.textPrimary)
+                    Icon(Icons.Rounded.Close, stringResource(R.string.cd_close), tint = glass.textPrimary)
                 }
             }
 
@@ -129,10 +130,11 @@ fun SearchOverlay(
                     val selected = filter == activeFilter
                     Box(
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .height(34.dp)
-                            .clip(RoundedCornerShape(17.dp))
+                            .clip(RoundedCornerShape(50))
                             .background(if (selected) glass.accent else glass.searchFill)
-                            .border(1.dp, if (selected) glass.accent else glass.borderSubtle, RoundedCornerShape(17.dp))
+                            .border(0.5.dp, if (selected) glass.accent else glass.borderSubtle, RoundedCornerShape(50))
                             .clickable { onFilterChange(filter) }
                             .padding(horizontal = 14.dp),
                         contentAlignment = Alignment.Center
@@ -177,13 +179,13 @@ fun SearchOverlay(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(16.dp))
                                         .background(glass.searchFill)
-                                        .border(1.dp, glass.borderSubtle, RoundedCornerShape(16.dp))
+                                        .border(0.5.dp, glass.borderSubtle, RoundedCornerShape(16.dp))
                                         .clickable { onQueryChange(item) }
                                         .padding(horizontal = 12.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
-                                    Icon(Icons.Filled.History, null, tint = glass.linkCyan, modifier = Modifier.size(14.dp))
+                                    Icon(Icons.Rounded.History, null, tint = glass.linkCyan, modifier = Modifier.size(16.dp))
                                     Text(item, style = MaterialTheme.typography.bodySmall, color = glass.textPrimary)
                                 }
                             }
@@ -215,7 +217,7 @@ fun SearchOverlay(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Icon(Icons.Filled.LiveTv, null, tint = glass.linkCyan, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Rounded.LiveTv, null, tint = glass.linkCyan, modifier = Modifier.size(20.dp))
                                     Text(ch.num.toString(), style = MaterialTheme.typography.bodySmall, color = glass.textNumber, modifier = Modifier.width(36.dp))
                                     Text(ch.name, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = glass.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                     QualityBadge(ch.qualityTag)
@@ -244,7 +246,7 @@ fun SearchOverlay(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Icon(Icons.Filled.Movie, null, tint = glass.linkCyan, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Rounded.Movie, null, tint = glass.linkCyan, modifier = Modifier.size(20.dp))
                                     Text(vod.name, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = glass.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                 }
                             }
@@ -271,7 +273,7 @@ fun SearchOverlay(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Icon(Icons.Filled.VideoLibrary, null, tint = glass.linkCyan, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Rounded.VideoLibrary, null, tint = glass.linkCyan, modifier = Modifier.size(20.dp))
                                     Text(s.name, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = glass.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                 }
                             }
@@ -293,7 +295,7 @@ fun SearchOverlay(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Icon(Icons.Filled.Tv, null, tint = glass.linkCyan, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Rounded.Tv, null, tint = glass.linkCyan, modifier = Modifier.size(20.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(prog.title, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = glass.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         if (prog.description.isNotBlank()) {

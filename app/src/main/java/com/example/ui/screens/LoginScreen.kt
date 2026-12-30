@@ -211,17 +211,17 @@ private fun LoginFormView(
                     .size(84.dp)
                     .shadow(
                         elevation = 22.dp,
-                        shape = RoundedCornerShape(22.dp),
+                        shape = RoundedCornerShape(24.dp),
                         ambientColor = Color(0xFF42E8F5).copy(alpha = 0.45f),
                         spotColor = Color(0xFFB35CFF).copy(alpha = 0.45f)
                     )
-                    .clip(RoundedCornerShape(22.dp))
+                    .clip(RoundedCornerShape(24.dp))
                     .border(
-                        width = 1.dp,
+                        width = 0.5.dp,
                         brush = Brush.linearGradient(
                             colors = listOf(Color.White.copy(alpha = 0.55f), glass.linkCyan.copy(alpha = 0.45f))
                         ),
-                        shape = RoundedCornerShape(22.dp)
+                        shape = RoundedCornerShape(24.dp)
                     )
             ) {
                 Image(
@@ -288,7 +288,7 @@ private fun LoginFormView(
                     )
                 )
                 .border(
-                    width = 1.dp,
+                    width = 0.5.dp,
                     brush = Brush.verticalGradient(
                         colors = listOf(
                             Color.White.copy(alpha = 0.42f),
@@ -318,11 +318,11 @@ private fun LoginFormView(
                     label = { Text("Profile Name", maxLines = 1) },
                     placeholder = { Text("e.g. Home TV", color = glass.textPlaceholder.copy(alpha = 0.55f)) },
                     leadingIcon = {
-                        Icon(Icons.Rounded.Person, null, tint = glass.linkCyan.copy(alpha = 0.85f), modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Person, null, tint = glass.linkCyan.copy(alpha = 0.85f), modifier = Modifier.size(20.dp))
                     },
                     singleLine = true,
                     colors = fieldColors,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Next) }),
                     modifier = Modifier.weight(0.45f).testTag("login_profile_name_input")
@@ -334,7 +334,7 @@ private fun LoginFormView(
                     placeholder = { Text("http://host:8080", color = glass.textPlaceholder.copy(alpha = 0.55f)) },
                     singleLine = true,
                     colors = fieldColors,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Uri,
                         imeAction = ImeAction.Next
@@ -354,7 +354,7 @@ private fun LoginFormView(
                     label = { Text("Username", maxLines = 1) },
                     singleLine = true,
                     colors = fieldColors,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Next) }),
                     modifier = Modifier.weight(1f).testTag("login_username_input")
@@ -365,7 +365,7 @@ private fun LoginFormView(
                     label = { Text(if (account.isConfigured) "Password (blank = saved)" else "Password", maxLines = 1) },
                     singleLine = true,
                     colors = fieldColors,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = {
                         IconButton(onClick = { passwordVisible = !passwordVisible }) {
@@ -373,7 +373,7 @@ private fun LoginFormView(
                                 imageVector = if (passwordVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                                 contentDescription = if (passwordVisible) "Hide password" else "Show password",
                                 tint = glass.textSecondary,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     },
@@ -417,14 +417,14 @@ private fun LoginFormView(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .height(30.dp)
-                                .clip(RoundedCornerShape(15.dp))
+                                .clip(RoundedCornerShape(16.dp))
                                 .background(if (selected) glass.accent else Color.White.copy(alpha = 0.08f))
                                 .border(
                                     1.dp,
                                     if (selected) glass.linkCyan.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.16f),
-                                    RoundedCornerShape(15.dp)
+                                    RoundedCornerShape(16.dp)
                                 )
-                                .tvClickable(shape = RoundedCornerShape(15.dp), focusedScale = 1.06f) { selectedUa = preset }
+                                .tvClickable(shape = RoundedCornerShape(16.dp), focusedScale = 1.06f) { selectedUa = preset }
                                 .padding(horizontal = 10.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -468,7 +468,7 @@ private fun LoginFormView(
                         )
                     )
                     .border(
-                        width = 1.dp,
+                        width = 0.5.dp,
                         color = Color.White.copy(alpha = 0.42f),
                         shape = RoundedCornerShape(16.dp)
                     )
@@ -480,7 +480,7 @@ private fun LoginFormView(
                     imageVector = Icons.AutoMirrored.Rounded.Login,
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(19.dp)
+                    modifier = Modifier.size(20.dp)
                 )
                 Spacer(Modifier.size(8.dp))
                 Text(
@@ -525,7 +525,7 @@ private fun LoginFeatureRow(icon: ImageVector, text: String) {
                 .border(0.75.dp, glass.linkCyan.copy(alpha = 0.35f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, null, tint = glass.linkCyan, modifier = Modifier.size(14.dp))
+            Icon(icon, null, tint = glass.linkCyan, modifier = Modifier.size(16.dp))
         }
         Text(
             text = text,
@@ -594,14 +594,14 @@ private fun SyncAnimationView(
             .testTag("login_sync_animation")
             .widthIn(max = 520.dp)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
+            .clip(RoundedCornerShape(32.dp))
             .background(glass.canvas.copy(alpha = 0.82f))
             .border(
-                width = 1.dp,
+                width = 0.5.dp,
                 brush = Brush.verticalGradient(
                     colors = listOf(Color.White.copy(alpha = 0.40f), cyan.copy(alpha = 0.28f), violet.copy(alpha = 0.24f))
                 ),
-                shape = RoundedCornerShape(28.dp)
+                shape = RoundedCornerShape(32.dp)
             )
             .padding(horizontal = 28.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -674,8 +674,8 @@ private fun SyncAnimationView(
             Box(
                 modifier = Modifier
                     .size(72.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(18.dp)),
+                    .clip(RoundedCornerShape(16.dp))
+                    .border(0.5.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(16.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Image(
@@ -777,7 +777,7 @@ private fun SyncAnimationView(
                         .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(16.dp))
                         .background(Color.White.copy(alpha = 0.12f))
-                        .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
+                        .border(0.5.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
                         .tvClickable(shape = RoundedCornerShape(16.dp), focusedScale = 1.05f, onClick = onSkipToHome)
                         .padding(horizontal = 16.dp, vertical = 9.dp)
                 ) {
